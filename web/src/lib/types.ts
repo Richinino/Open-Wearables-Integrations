@@ -96,6 +96,11 @@ export interface SamsungAuto {
   active_kcal: number | null;
   /** The night that ended on this day. */
   sleep_score: number | null;
+  /**
+   * Samsung's Energy Score assigned to this day (local date of its record). Absent in
+   * responses from an owi without it, null when Samsung sent none.
+   */
+  energy_score?: number | null;
 }
 
 /** The seven numbers of a Samsung Health entry, as `PUT /v1/entries/{day}` takes them. */

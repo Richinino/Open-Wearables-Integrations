@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 from statistics import fmean, median, quantiles
 from typing import Any
 
-from owi import heart, load, sleep
+from owi import energy_scores, heart, load, sleep
 from owi.estimates import REST_VO2
 from owi.models import (
     ACTIVE_ENERGY,
@@ -478,5 +478,6 @@ def extract(
         hrv_kind=result.hrv_kind,
         hrv_ms_source=result.hrv_ms_source,
         samsung_sleep_score=_samsung_sleep_score(inputs, main),
+        samsung_energy_score=energy_scores.latest_value(inputs.samsung_energy_scores),
         **_samsung_sums(inputs.samples, inputs.start, inputs.end),
     )

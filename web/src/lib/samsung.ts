@@ -59,7 +59,7 @@ export function withEntry(dataset: Dataset, entry: Entry): Dataset {
 // Numbers Samsung sends by itself (auto entries)
 
 /** Entry fields Samsung Health sends by itself; on /zapis they are filled in and read-only. */
-export const AUTO_FIELDS = ["steps", "active_kcal", "sleep_score"] as const satisfies readonly EntryField[];
+export const AUTO_FIELDS = ["steps", "active_kcal", "sleep_score", "energy_score"] as const satisfies readonly EntryField[];
 
 export type AutoField = (typeof AUTO_FIELDS)[number];
 
@@ -90,7 +90,8 @@ export function hasAuto(day: Day | null | undefined): boolean {
 export function tunedValue(day: Day | null | undefined, field: EntryField): number | null {
   const entered = day?.samsung?.[field];
   if (isNumber(entered)) return entered;
-  if (field !== "sleep_score" && day?.complete === false) return null;
+  // The scores are one value per day; only the sums of the day wait for its end.
+  if (field !== "sleep_score" && field !== "energy_score" && day?.complete === false) return null;
   return autoValue(day, field);
 }
 

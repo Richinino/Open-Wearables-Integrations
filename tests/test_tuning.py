@@ -176,13 +176,25 @@ def days_back(count: int) -> date:
 
 def test_auto_values_are_samsungs_numbers_within_the_entry_ranges():
     sent = make_features(
-        D, samsung_steps=18230, samsung_active_kcal=960.0, samsung_sleep_score=84.0
+        D,
+        samsung_steps=18230,
+        samsung_active_kcal=960.0,
+        samsung_sleep_score=84.0,
+        samsung_energy_score=71.0,
     )
     # An early sync stored a distance as calories: out of range, so no value.
     broken = make_features(D, samsung_active_kcal=15000.0)
 
-    assert tuning.auto_values(sent) == {"steps": 18230, "active_kcal": 960.0, "sleep_score": 84.0}
-    assert tuning.auto_values(broken) == {"steps": None, "active_kcal": None, "sleep_score": None}
+    assert tuning.auto_values(sent) == {
+        "steps": 18230,
+        "active_kcal": 960.0,
+        "sleep_score": 84.0,
+        "energy_score": 71.0,
+    }
+    assert tuning.auto_values(broken) == dict.fromkeys(
+        ("steps", "active_kcal", "sleep_score", "energy_score")
+    )
+    assert tuning.auto_values(make_features(D, samsung_energy_score=101.0))["energy_score"] is None
 
 
 def test_the_api_shows_the_auto_values_or_null():
@@ -192,7 +204,9 @@ def test_the_api_shows_the_auto_values_or_null():
         "steps": None,
         "active_kcal": None,
         "sleep_score": 81.0,
+        "energy_score": None,
     }
+    assert tuning.auto_json(make_features(D, samsung_energy_score=64.0))["energy_score"] == 64.0
 
 
 def test_merge_lets_the_users_fields_win_and_fills_the_rest_from_samsung():
@@ -298,3 +312,52 @@ def test_the_samsung_sleep_estimate_learns_from_samsungs_own_scores():
 
     assert result.models.sleep.entries == 60
     assert result.quality["sleep_score"].n == 60
+
+
+def test_merge_fills_the_energy_score_but_the_users_own_wins():
+    manual = [Entry(days_back(1), energy_score=60.0), Entry(days_back(2), steps=9000)]
+    stored = [
+        make_features(days_back(2), samsung_energy_score=70.0),
+        make_features(days_back(1), samsung_energy_score=75.0),
+        # A running day still takes it: one value per day, not a sum.
+        make_features(D, complete=False, samsung_energy_score=80.0),
+    ]
+
+    merged = tuning.merge(manual, stored)
+
+    assert [(e.day, e.energy_score) for e in merged] == [
+        (days_back(2), 70.0),
+        (days_back(1), 60.0),
+        (D, 80.0),
+    ]
+    assert merged[0].steps == 9000
+
+
+def test_the_samsung_energy_estimate_learns_from_samsungs_own_scores():
+    history = [
+        replace(f, samsung_energy_score=60.0 + index % 9) for index, f in enumerate(features(60))
+    ]
+
+    result = tuning.run(
+        tuning.merge([], history),
+        {},
+        [],
+        history,
+        TEEN,
+        TIMEZONE,
+        Params(max_hr=190.0),
+        SamsungModels(),
+        D,
+    )
+
+    assert result.models.energy.entries == 60
+    assert result.quality["energy_score"].n == 60
+    assert "sleep_score" not in result.quality
+
+
+def test_a_new_energy_score_changes_the_signature():
+    before = tuning.signature(tuning.merge([], [make_features(D)]))
+    after = tuning.signature(tuning.merge([], [make_features(D, samsung_energy_score=70.0)]))
+
+    assert (before.entries, after.entries) == (0, 1)
+    assert before.digest != after.digest

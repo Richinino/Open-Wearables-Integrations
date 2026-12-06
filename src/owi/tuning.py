@@ -34,8 +34,10 @@ AUTO_FIELDS = {
     "steps": "samsung_steps",
     "active_kcal": "samsung_active_kcal",
     "sleep_score": "samsung_sleep_score",
+    "energy_score": "samsung_energy_score",
 }
-# Sums over the day: only a finished day's are whole. The Sleep Score is final in the morning.
+# Sums over the day: only a finished day's are whole. The Sleep and Energy Scores are one
+# value per day.
 WHOLE_DAY_FIELDS = frozenset({"steps", "active_kcal"})
 # (A) Every finished day brings Samsung's active calories, but the calorie scale needs each
 # day's heart rate downloaded again. Four weeks of them pull the scale about three quarters
@@ -68,8 +70,9 @@ def estimate_params(params: Params) -> dict[str, float | None]:
 
 
 def auto_values(features: DayFeatures) -> dict[str, float | int | None]:
-    """Samsung's own steps, active calories and Sleep Score of the day; a value outside the
-    ranges of an entry is no value (an early sync once stored a distance as calories)."""
+    """Samsung's own steps, active calories, Sleep Score and Energy Score of the day; a value
+    outside the ranges of an entry is no value (an early sync once stored a distance as
+    calories)."""
     values, _ = entries.validate(
         {name: getattr(features, source) for name, source in AUTO_FIELDS.items()}
     )
@@ -87,9 +90,9 @@ def auto_json(features: DayFeatures | None) -> dict[str, float | int | None] | N
 def merge(manual: Sequence[Entry], features: Sequence[DayFeatures]) -> list[Entry]:
     """One entry per day as the tuning reads it, oldest first.
 
-    A field the user entered wins. Otherwise Samsung's own number fills the Sleep Score on any
-    day, and steps and active calories once the day is over. The other fields (distance,
-    active time, total calories, Energy Score) come only from the user.
+    A field the user entered wins. Otherwise Samsung's own number fills the Sleep Score and the
+    Energy Score on any day, and steps and active calories once the day is over. The other
+    fields (distance, active time, total calories) come only from the user.
     """
     merged = {entry.day: entry for entry in manual}
     for day in features:
@@ -235,7 +238,7 @@ def summary(last: FitRecord | None, params: Params) -> dict[str, Any]:
     """The `calibration` block of GET /v1/days.
 
     `entries` counts the days the last fit read: those with the user's entry or an auto value
-    (Sleep Score on any day, steps and active calories on finished days).
+    (Sleep and Energy Score on any day, steps and active calories on finished days).
     """
     current, defaults = estimate_params(params), estimate_params(Params())
     if last is None or last.entries == 0:

@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from datetime import date, datetime
 from typing import Any
 
+from owi.client import OWError
 from owi.models import HealthScore, Sample, SleepSession, Workout
 
 
@@ -22,7 +23,9 @@ class FakeClient:
         ow_users: Sequence[dict[str, Any]] = (),
         connections: Sequence[dict[str, Any]] = (),
         summary: dict[str, Any] | None = None,
+        energy_error: OWError | None = None,
     ) -> None:
+        self.energy_error = energy_error
         self._ow_users = list(ow_users)
         self._connections = list(connections)
         self._summary = summary or {"by_provider": []}
@@ -76,6 +79,8 @@ class FakeClient:
         self, user_id: str, category: str, provider: str, first: date, last: date
     ) -> list[HealthScore]:
         """Scores whose UTC date of recorded_at falls between `first` and `last`."""
+        if category == "energy" and self.energy_error is not None:
+            raise self.energy_error
         return [
             s
             for s in self._health_scores

@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from owi import estimates
+from owi.client import OWError
 from owi.features import extract
 from owi.models import (
     ACTIVE_ENERGY,
@@ -40,6 +41,7 @@ from tests.factories import (
     HC_PHONE,
     HC_SHEALTH,
     SAMSUNG_WATCH,
+    energy_score,
     hr_minutes,
     make_features,
     sample,
@@ -175,6 +177,44 @@ def test_fetch_day_keeps_the_samsung_sleep_scores_of_the_night_that_ended_on_the
     inputs = fetch_day(client, "u1", DAY, TZ, Profile(), NOW)
 
     assert [s.id for s in inputs.samsung_sleep_scores] == ["linked", "late-evening", "from-noon"]
+
+
+def test_fetch_day_assigns_energy_scores_to_the_day_by_local_date():
+    scores = [
+        energy_score("morning", 72, utc(2026, 10, 12, 5)),
+        energy_score("after-midnight", 70, utc(2026, 10, 11, 22, 30)),  # 00:30 local
+        energy_score("next-day", 60, utc(2026, 10, 12, 22, 30)),  # 00:30 local, next day
+        energy_score("previous", 65, utc(2026, 10, 11, 5)),
+        sleep_score("not-energy", 90, utc(2026, 10, 12, 5)),
+    ]
+    client = FakeClient(health_scores=scores)
+
+    inputs = fetch_day(client, "u1", DAY, TZ, Profile(), NOW)
+
+    assert [s.id for s in inputs.samsung_energy_scores] == ["morning", "after-midnight"]
+
+
+@pytest.mark.parametrize("status", [400, 404, 422])
+def test_an_older_backend_without_the_energy_category_changes_nothing(status):
+    scores = [sleep_score("h1", 84, utc(2026, 10, 11, 20), "night")]
+    night = sleep_session("night", utc(2026, 10, 11, 20), utc(2026, 10, 12, 4))
+    broken = FakeClient(
+        sleeps=[night], health_scores=scores, energy_error=OWError("unknown category", status)
+    )
+    plain = FakeClient(sleeps=[night], health_scores=scores)
+
+    inputs = fetch_day(broken, "u1", DAY, TZ, Profile(), NOW)
+
+    assert inputs.samsung_energy_scores == ()
+    assert inputs == fetch_day(plain, "u1", DAY, TZ, Profile(), NOW)
+
+
+@pytest.mark.parametrize("status", [None, 401, 500])
+def test_other_energy_errors_still_fail_the_fetch(status):
+    client = FakeClient(energy_error=OWError("down", status))
+
+    with pytest.raises(OWError):
+        fetch_day(client, "u1", DAY, TZ, Profile(), NOW)
 
 
 def test_fetch_day_marks_today_as_incomplete():

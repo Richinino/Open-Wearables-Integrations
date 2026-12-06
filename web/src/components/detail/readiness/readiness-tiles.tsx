@@ -6,7 +6,7 @@ import { dayValue, dayFigure, dayValueSource, periodFigure } from "@/lib/day-val
 // baseline, the night signal of last night and the flagged nights of the last 90 days.
 
 import Link from "next/link";
-import { Ring, TileShell } from "@/components/ui/tile";
+import { TileShell } from "@/components/ui/tile";
 import { addDays, dateRange } from "@/lib/dates";
 import {
   READINESS_PARTS,
@@ -17,14 +17,15 @@ import {
   type SignalLevel,
   type SignalNight,
 } from "@/lib/detail-heart";
-import { DASH, formatDay, formatDayMonth, formatDecimal, formatDuration, formatInt, plural } from "@/lib/format";
+import { ENERGY_KINDS, samsungEnergy, type EnergyKind } from "@/lib/detail-energy";
+import { approx, DASH, formatDay, formatDayMonth, formatDecimal, formatDuration, formatInt, plural } from "@/lib/format";
 import { indexByDay } from "@/lib/metrics";
 import { learningText, scoreParts } from "@/lib/samsung";
 import { formatScore, formatStrain, noteText, readinessBand, SCORE_NAMES, scoreValue } from "@/lib/scores";
 import type { Dataset, Day } from "@/lib/types";
 import { Figure, Keys, NoteLine, PartsList, ScoreDial, VendorLine } from "../common/bits";
 import { LearningBox } from "../common/calibration";
-import { ChartTile } from "../common/controls";
+import { ChartTile, Switch } from "../common/controls";
 import { partRows, presentPartRows, type PartSpec } from "../common/score-parts";
 import { TrendChart } from "../common/trend-chart";
 
@@ -32,7 +33,17 @@ function isNumber(value: number | null | undefined): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
 
-export function ReadinessTile({ day, isToday }: { day: Day; isToday: boolean }) {
+const KIND_OPTIONS: { value: EnergyKind; label: string }[] = (["readiness", "samsung"] as const).map((kind) => ({
+  value: kind,
+  label: ENERGY_KINDS[kind].option,
+}));
+
+/** The switch between Readiness (Oura method) and the Samsung Energy Score. */
+function KindSwitch({ kind, onKind }: { kind: EnergyKind; onKind: (kind: EnergyKind) => void }) {
+  return <Switch options={KIND_OPTIONS} value={kind} onChange={onKind} label="Ktoré skóre energie ukázať" />;
+}
+
+export function ReadinessTile({ day, isToday, kind, onKind }: { day: Day; isToday: boolean; kind: EnergyKind; onKind: (kind: EnergyKind) => void }) {
   const score = day.scores?.readiness ?? null;
   const value = scoreValue(score);
   const band = readinessBand(value);
@@ -41,6 +52,7 @@ export function ReadinessTile({ day, isToday }: { day: Day; isToday: boolean }) 
     <TileShell className="gap-5 p-6 sm:p-[30px]">
       <div className="flex flex-col gap-2">
         <h2 className="eyebrow">{isToday ? "Readiness · dnes ráno" : `Readiness · ${formatDay(day.day)}`}</h2>
+        <KindSwitch kind={kind} onKind={onKind} />
         <VendorLine>Metóda podľa Oura · {score?.components.hrv_balance != null ? "s HRV, bez teploty" : "bez HRV a teploty"}</VendorLine>
       </div>
       <ScoreDial
@@ -92,46 +104,67 @@ const ENERGY_PARTS: PartSpec[] = [
   { key: "night_hr", max: 100, explain: "nočný tep oproti tvojmu normálu" },
 ];
 
-/** Samsung-style Energy Score: an estimate tuned on the entries, "učí sa" until there are enough. */
-export function EnergyScoreTile({ day, isToday }: { day: Day; isToday: boolean }) {
-  const score = day.scores?.energy_score ?? null;
-  const value = scoreValue(score);
-  const learning = learningText(score);
-  const rows = presentPartRows(scoreParts(score), ENERGY_PARTS);
+/**
+ * Samsung Energy Score of the day: the number Samsung sent when it did, else owi's estimate
+ * (≈, tuned on the entries), else nothing with the reason ("učí sa" with the entries missing).
+ */
+export function SamsungEnergyTile({ day, isToday, kind, onKind }: { day: Day; isToday: boolean; kind: EnergyKind; onKind: (kind: EnergyKind) => void }) {
+  const energy = samsungEnergy(day);
+  const { value, source, estimate } = energy;
+  const fromSamsung = source === "samsung";
+  const shown = value === null ? DASH : source === "estimate" ? approx(formatInt(value)) : formatInt(value);
   return (
     <TileShell className="gap-5 p-6 sm:p-[30px]">
       <div className="flex flex-col gap-2">
         <h2 className="eyebrow">
-          {SCORE_NAMES.energy} (odhad) · {isToday ? "dnes" : formatDay(day.day)}
+          {SCORE_NAMES.energy} · {isToday ? "dnes" : formatDay(day.day)}
         </h2>
-        <VendorLine>Metóda podľa Samsung · bez HRV</VendorLine>
+        <KindSwitch kind={kind} onKind={onKind} />
+        <VendorLine>{fromSamsung ? "Samsung Health · automaticky" : "Metóda podľa Samsung · odhad · bez HRV"}</VendorLine>
       </div>
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-4">
-        <Ring
-          share={value === null ? 0 : value / 100}
-          color="var(--heart)"
-          sweep={0.75}
-          from={225}
-          thickness={9}
-          size={132}
-          label={
-            value === null
-              ? `${SCORE_NAMES.energy} zatiaľ nie je${learning ? `, ${learning}` : ""}`
-              : `${SCORE_NAMES.energy} približne ${formatInt(value)} zo 100`
-          }
-        >
-          <span className="figure text-[46px] leading-none tracking-[-0.04em]">{formatInt(value)}</span>
-          <span className="mt-1 text-[12px] text-ink2">{learning ? "učí sa" : "odhad"}</span>
-        </Ring>
-        <p className="min-w-0 flex-1 basis-[220px] text-[13px] text-ink2">
-          Koľko energie má telo na deň, podobne ako v Samsung Health: spánok, jeho pravidelnosť a načasovanie, včerajšia
-          záťaž a nočný tep. V tomto modeli Energy Score sa HRV nepoužíva.
-        </p>
+      <ScoreDial
+        share={value === null ? 0 : value / 100}
+        color="var(--heart)"
+        value={shown}
+        band={value === null ? (energy.reason ?? "zatiaľ bez skóre") : fromSamsung ? "od Samsungu" : "odhad owi"}
+        sub={source === "estimate" ? "odhad · zo 100" : fromSamsung ? "zo Samsungu · zo 100" : "zo 100"}
+        label={
+          value === null
+            ? `${SCORE_NAMES.energy} zatiaľ nie je${energy.reason ? `, ${energy.reason}` : ""}`
+            : `${SCORE_NAMES.energy} ${source === "estimate" ? "približne " : ""}${formatInt(value)} zo 100${fromSamsung ? " zo Samsungu" : ""}`
+        }
+      />
+      <p className="text-[13px] text-ink2">
+        Koľko energie má telo na deň, ako ju počíta Samsung Health. Keď Samsung číslo pošle, je tu jeho; inak odhad owi zo
+        spánku, jeho pravidelnosti a načasovania, včerajšej záťaže a nočného tepu, s váhami naučenými zo zápisov.
+      </p>
+      {fromSamsung && (
+        <NoteLine>
+          Číslo poslal Samsung Health automaticky.
+          {estimate !== null && ` Odhad owi pre tento deň ${approx(formatInt(estimate))}.`}
+        </NoteLine>
+      )}
+    </TileShell>
+  );
+}
+
+/** Parts of owi's Energy Score estimate, next to the parts of Readiness. */
+export function EnergyPartsTile({ day }: { day: Day }) {
+  const score = day.scores?.energy_score ?? null;
+  const learning = learningText(score);
+  const rows = presentPartRows(scoreParts(score), ENERGY_PARTS);
+  return (
+    <TileShell className="gap-5 p-6 sm:p-[30px]">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="eyebrow">{SCORE_NAMES.energy} · z čoho sa skladá odhad</h2>
+        <p className="text-[12px] text-muted">každá časť 0–100, bez HRV</p>
       </div>
       {learning ? (
         <LearningBox score={score} what="Energy Score" />
+      ) : rows.length > 0 ? (
+        <PartsList rows={rows} color="var(--heart)" columns={2} />
       ) : (
-        rows.length > 0 && <PartsList rows={rows} color="var(--heart)" columns={2} />
+        <p className="text-[13px] text-ink2">Odhad owi pre tento deň zatiaľ nie je, preto nie sú ani jeho časti.</p>
       )}
     </TileShell>
   );

@@ -1,4 +1,4 @@
-from datetime import UTC, date
+from datetime import UTC, date, timedelta
 
 import httpx
 import pytest
@@ -380,3 +380,45 @@ def test_client_reads_the_device_type_of_a_source():
 
     assert sample.type == "resting_heart_rate"
     assert sample.source.is_watch
+
+
+def test_health_scores_read_the_zone_offset_of_the_record():
+    def handler(request: httpx.Request) -> httpx.Response:
+        items = [
+            {**health_score("e1", 70.0, "2026-10-12T22:30:00Z", None), "category": "energy"},
+            {
+                **health_score("e2", 65.0, "2026-10-12T04:00:00Z", None),
+                "category": "energy",
+                "zone_offset": "-05:30",
+            },
+            {
+                **health_score("e3", 60.0, "2026-10-12T04:00:00Z", None),
+                "category": "energy",
+                "zone_offset": None,
+            },
+        ]
+        assert request.url.params["category"] == "energy"
+        return httpx.Response(200, json={"data": items, "pagination": {"has_more": False}})
+
+    scores = make_client(handler).health_scores(
+        "u1", "energy", "samsung", date(2026, 10, 12), date(2026, 10, 13)
+    )
+
+    assert [s.zone_offset for s in scores] == [
+        timedelta(hours=2),
+        -timedelta(hours=5, minutes=30),
+        None,
+    ]
+    assert scores[0].category == "energy"
+
+
+def test_an_unknown_category_on_an_older_backend_is_an_error_with_its_status():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(422, json={"detail": "invalid category"})
+
+    with pytest.raises(OWError) as caught:
+        make_client(handler).health_scores(
+            "u1", "energy", "samsung", date(2026, 10, 12), date(2026, 10, 13)
+        )
+
+    assert caught.value.status == 422

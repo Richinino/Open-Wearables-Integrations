@@ -25,6 +25,7 @@ from tests.factories import (
     HC_SHEALTH,
     SAMSUNG_PHONE,
     SAMSUNG_WATCH,
+    energy_score,
     hr_minutes,
     sample,
     sleep_score,
@@ -130,6 +131,7 @@ def run(
     tonight=(),
     awake_history=(),
     scores=(),
+    energy=(),
 ) -> DayFeatures:
     inputs = DayInputs(
         day=DAY,
@@ -142,6 +144,7 @@ def run(
         lead_in_samples=tuple(lead_in),
         tonight_sleeps=tuple(tonight),
         samsung_sleep_scores=tuple(scores),
+        samsung_energy_scores=tuple(energy),
     )
     return extract(inputs, result or make_result(), person, rest_hr, awake_history)
 
@@ -902,3 +905,11 @@ def test_a_samsung_sleep_score_of_a_nap_is_left_out():
         ).samsung_sleep_score
         == 80.0
     )
+
+
+def test_samsung_energy_score_is_the_latest_of_the_day_or_none():
+    early = energy_score("early", 60, local(7))
+    late = energy_score("late", 72, local(12))
+
+    assert run(energy=[late, early]).samsung_energy_score == 72.0
+    assert run().samsung_energy_score is None

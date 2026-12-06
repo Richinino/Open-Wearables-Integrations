@@ -503,6 +503,7 @@ def test_days_carry_samsungs_own_numbers_or_null(db_path):
                 samsung_steps=18230,
                 samsung_active_kcal=960.0,
                 samsung_sleep_score=84.0,
+                samsung_energy_score=71.0,
             )
         )
     saved = put(db_path, "2026-10-02").body
@@ -512,7 +513,7 @@ def test_days_carry_samsungs_own_numbers_or_null(db_path):
     # Day 1 has features without Samsung's numbers, day 3 no features at all.
     assert [d["samsung_auto"] for d in days] == [
         None,
-        {"steps": 18230, "active_kcal": 960.0, "sleep_score": 84.0},
+        {"steps": 18230, "active_kcal": 960.0, "sleep_score": 84.0, "energy_score": 71.0},
         None,
     ]
     # The user's entry stays apart from them.

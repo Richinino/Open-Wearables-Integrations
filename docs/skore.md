@@ -185,6 +185,8 @@ Samsung denné počítadlá si zachovávajú osobitné pravidlá; hodnoty Apple/
 Etapy spánku prichádzajú v normalizovanom OW formáte (`light`, `deep`, `rem`, `awake`).
 Bez minútového tepu chýbajú zóny, strain a Activity; žiadne z týchto hodnôt sa nenahrádzajú nulou.
 
+Detail Readiness (`/pripravenost`) ukazuje Readiness aj Samsung Energy Score vedľa seba. Prepínač vyberie, ktoré skóre je hlavné; časti oboch výpočtov (zložky Readiness a časti odhadu Energy Score) sú vždy pod ním. Samsung Energy Score je skutočné číslo, keď ho Samsung poslal, inak odhad owi (≈), inak nič s dôvodom („učí sa“ a koľko zápisov chýba). Porovnanie pod grafom kreslí obe krivky za 30 alebo 90 dní a pre posledných 30 a 90 dní počíta na dňoch, keď Samsung poslal vlastné číslo a owi má Readiness: počet dní, priemerný rozdiel (Samsung − Readiness), MAE a Pearsonovu koreláciu (od 5 dní, inak sa neukáže). Odhad owi sa do porovnania nepočíta, aby sa neporovnávali dva odhady toho istého programu. Vybrané skóre si web pamätá v prehliadači ako výber skóre spánku.
+
 ### WHOOP Recovery – odhad
 
 `z = 0,65·zRHR + 0,25·zSpánok + 0,10·zStrain`; `Recovery = 100/(1 + e^−(1,06·z + 0,32))`; z = 0 → 58 % (priemer členov), ±1 → 80 % / 32 % **[A, pásma 67/34 V]**. Dôvera: nízka až stredná; WHOOP sám uvádza, že väčšinu výpovede nesie HRV.
@@ -221,7 +223,7 @@ Skóre regenerácie sa ukazuje až po 14 nociach, porovnania s priemerom po 7 d�
 
 ## 7. Dolaďovanie podľa zápisov zo Samsungu
 
-Návrh: [`superpowers/specs/2026-10-16-zapisy-a-doladovanie-design.md`](superpowers/specs/2026-10-16-zapisy-a-doladovanie-design.md) a jeho doplnok z 2026-10-17. Vzorce sa nemenia, dolaďujú sa len čísla v nich. Pravdou sú čísla zo Samsung Health, ktoré používateľ zapíše na webe (`data/zapisy/zapisy.db`), a **automatické zápisy**: čísla, ktoré Samsung pošle sám cez priame napojenie (Sleep Score, súčet krokov a aktívnych kalórií dňa, `DayFeatures.samsung_*`). Po dňoch vyhráva ručne zapísané pole; automatická hodnota doplní Sleep Score v každý deň, kroky a aktívne kalórie len za ukončené dni, a to len ak hodinové záznamy Samsungu siahajú aspoň do 21:00; inak telefón prestal posielať cez deň a súčet by bol len časť dňa **[A]**. Vzdialenosť, aktívny čas, kalórie spolu a Energy Score sú len ručné. Skóre podľa WHOOP, Oura, Apple a Polar ostávajú bez zmeny.
+Návrh: [`superpowers/specs/2026-10-16-zapisy-a-doladovanie-design.md`](superpowers/specs/2026-10-16-zapisy-a-doladovanie-design.md) a jeho doplnok z 2026-10-17. Vzorce sa nemenia, dolaďujú sa len čísla v nich. Pravdou sú čísla zo Samsung Health, ktoré používateľ zapíše na webe (`data/zapisy/zapisy.db`), a **automatické zápisy**: čísla, ktoré Samsung pošle sám cez priame napojenie (Sleep Score, Energy Score, súčet krokov a aktívnych kalórií dňa, `DayFeatures.samsung_*`). Po dňoch vyhráva ručne zapísané pole; automatická hodnota doplní Sleep Score v každý deň, kroky a aktívne kalórie len za ukončené dni, a to len ak hodinové záznamy Samsungu siahajú aspoň do 21:00; inak telefón prestal posielať cez deň a súčet by bol len časť dňa **[A]**. Energy Score sa dopĺňa rovnako ako Sleep Score, v každý deň, len čo ho Open Wearables pošle (zdroj nižšie). Vzdialenosť, aktívny čas a kalórie spolu sú len ručné. Skóre podľa WHOOP, Oura, Apple a Polar ostávajú bez zmeny.
 
 | Výpočet | Parameter | Predvolené | Hranice | Pravda zo zápisov |
 |---|---|---|---|---|
@@ -247,6 +249,10 @@ Postup pre každý parameter **[A]**:
 
 Samsung uvádza, z čoho skóre skladá, nie ako **[V]**. owi počíta každú časť 0–100 a skóre je `clamp(Σ wᵢ·cᵢ)` cez známe časti, váhy prenormované na ne **[A]**. Váhy sa učia váženou ridge regresiou stiahnutou k rovnakým váham silou 7 dní rozptylu častí; záporné sa orežú na 0 a súčet je 1; chýbajúca časť dňa sa nahradí priemerom jeho známych častí **[A]**. Odhad sa ukáže od 10 zápisov daného skóre (ručných aj automatických), dovtedy `value: null`, `note: "learning"` a v `components` počet zápisov a potrebných 10. Sleep Score sa tak učí hlavne zo skóre, ktoré Samsung pošle sám; web ukazuje pri noci skutočné číslo, keď ho má, inak tento odhad (≈).
 
+**Skutočný Energy Score (automatický zápis).** Open Wearables ukladá Energy Score zo Samsung Health Data SDK (0–100, jedna hodnota denne) ako health score `provider = samsung`, `category = energy`, oddelené od `readiness`. `owi sync` ho sťahuje z `/users/{id}/health-scores` rovnako ako Sleep Score (±2 dni okolo dňa) a ukladá do `DayFeatures.samsung_energy_score`; API ho vracia v `samsung_auto.energy_score`. Do tuningu vstupuje ako automatický zápis poľa `energy_score`: ručný zápis vyhráva, automatická hodnota doplní deň a odhad Energy Score sa z nej učí (počíta sa do 10 zápisov) **[A]**.
+
+Deň sa určuje jedným pravidlom (`src/owi/energy_scores.py`, `score_day`): skóre patrí k **miestnemu dátumu** svojho `recorded_at`, pričom sa použije `zone_offset` záznamu, a keď chýba, časové pásmo používateľa. Čas záznamu Samsung zatiaľ neuvádza (pravdepodobne začiatok dňa alebo ráno), preto je pravidlo na jednom mieste. Ak pre deň príde viac hodnôt, platí tá s najnovším `recorded_at`. Starší Open Wearables bez kategórie `energy` odpovie chybou 400, 404 alebo 422 (alebo prázdnym zoznamom); sync to berie ako „bez skutočného skóre“ a odhad funguje ako doteraz. Iné chyby (sieť, 401, 5xx) sync zastavia ako zvyčajne.
+
 Sleep Score patrí k noci, ktorá skončila v daný deň:
 
 | Časť | Výpočet **[A]** |
@@ -258,7 +264,7 @@ Sleep Score patrí k noci, ktorá skončila v daný deň:
 | `interruptions` | bdenie po zaspaní ≤ 20 min = 100, lineárne do 0 pri 60 min (NSF: ≤ 20 dobré, ≥ 41 zlé) |
 | `latency` | zaspávanie ≤ 15 min = 100, lineárne do 0 pri 45 min (NSF: ≤ 15 dobré, ≥ 46 zlé) |
 
-Energy Score patrí k rannu daného dňa:
+Časti odhadu Energy Score patria k ránu daného dňa:
 
 | Časť | Výpočet **[A]** |
 |---|---|

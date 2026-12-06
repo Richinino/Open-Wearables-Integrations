@@ -15,6 +15,7 @@ from tests.factories import (
     HC_SHEALTH,
     SAMSUNG_PHONE,
     SAMSUNG_WATCH,
+    energy_score,
     hr_minutes,
     make_features,
     sample,
@@ -627,7 +628,9 @@ def test_calibrate_recomputes_the_stored_days_right_away(env, monkeypatch):
 # Auto entries: Samsung's own numbers
 
 
-def samsung_client(late_steps: int = 0) -> FakeClient:
+def samsung_client(
+    late_steps: int = 0, energy: float | None = None, energy_error: OWError | None = None
+) -> FakeClient:
     """Samsung's own steps, active calories and Sleep Score for 12 October."""
     night = sleep_session("night", utc(2026, 10, 11, 21), utc(2026, 10, 12, 5), SAMSUNG_WATCH)
     samples = [
@@ -641,7 +644,10 @@ def samsung_client(late_steps: int = 0) -> FakeClient:
     if late_steps:
         samples.append(sample(utc(2026, 10, 12, 19), STEPS, late_steps, SAMSUNG_WATCH))
     scores = [sleep_score("h1", 84, utc(2026, 10, 11, 21), "night")]
-    return FakeClient(samples, sleeps=[night], health_scores=scores)
+    if energy is not None:
+        # 06:00 local on the 12th.
+        scores.append(energy_score("e1", energy, utc(2026, 10, 12, 4)))
+    return FakeClient(samples, sleeps=[night], health_scores=scores, energy_error=energy_error)
 
 
 def test_sync_stores_samsungs_own_numbers_in_the_features(env, monkeypatch):
@@ -669,6 +675,31 @@ def test_sync_tunes_on_samsungs_own_numbers_without_any_entry(env, monkeypatch):
     assert (fit.fitted_at, fit.entries) == (NOW, 1)
     weights = json.loads((env / "data" / "score_weights.json").read_text("utf-8"))
     assert weights["samsung_sleep"]["entries"] == 1
+
+
+def test_sync_stores_samsungs_energy_score_and_tunes_the_energy_estimate(env, monkeypatch):
+    at(monkeypatch, NOW)
+    use_client(monkeypatch, samsung_client(energy=71.0))
+
+    assert sync("2026-10-12") == 0
+
+    with Store(env / "data" / "owi.db") as store:
+        features = store.get_features(DAY)
+    assert features.samsung_energy_score == 71.0
+    weights = json.loads((env / "data" / "score_weights.json").read_text("utf-8"))
+    assert weights["energy_score"]["entries"] == 1
+
+
+def test_sync_survives_a_backend_that_does_not_know_the_energy_category(env, monkeypatch):
+    at(monkeypatch, NOW)
+    use_client(monkeypatch, samsung_client(energy_error=OWError("unknown category", 422)))
+
+    assert sync("2026-10-12") == 0
+
+    with Store(env / "data" / "owi.db") as store:
+        features = store.get_features(DAY)
+    assert features.samsung_energy_score is None
+    assert features.samsung_sleep_score == 84.0
 
 
 def test_a_changed_samsung_number_asks_for_a_new_fit(env, monkeypatch):

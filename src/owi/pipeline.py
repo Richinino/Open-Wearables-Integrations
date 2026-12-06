@@ -9,13 +9,15 @@ from statistics import fmean
 from typing import Protocol
 from zoneinfo import ZoneInfo
 
-from owi import estimates, features, heart, measured, sleep, steps, workouts
+from owi import energy_scores, estimates, features, heart, measured, sleep, steps, workouts
+from owi.client import OWError
 from owi.days import day_window, elapsed_fraction, today
 from owi.models import (
     ACTIVE_ENERGY,
     BASAL_ENERGY,
     BODY_FAT,
     DISTANCE,
+    ENERGY_CATEGORY,
     HEART_RATE,
     HRV_RMSSD,
     HRV_SDNN,
@@ -48,6 +50,10 @@ SCORE_LOOKAROUND = timedelta(days=2)
 # A Sleep Score without a session owi knows belongs to the local date 12 hours after the
 # sleep started: an evening or after-midnight start lands on the morning it ended.
 SCORE_SHIFT = timedelta(hours=12)
+
+
+# A backend that does not know the "energy" category answers these; any other error is real.
+UNSUPPORTED_CATEGORY_STATUSES = frozenset({400, 404, 422})
 
 
 class Client(Protocol):
@@ -103,6 +109,29 @@ def night_scores(
     return tuple(score for score in scores if belongs(score))
 
 
+def energy_scores_of_day(
+    client: Client, user_id: str, day: date, tz: ZoneInfo
+) -> tuple[HealthScore, ...]:
+    """Samsung's Energy Scores assigned to the day (docs/skore.md §7).
+
+    An Open Wearables without the energy category answers 4xx or an empty list, and both mean
+    no score: the sync must not fail over a number only newer backends have.
+    """
+    try:
+        found = client.health_scores(
+            user_id,
+            ENERGY_CATEGORY,
+            SAMSUNG_PROVIDER,
+            day - SCORE_LOOKAROUND,
+            day + SCORE_LOOKAROUND,
+        )
+    except OWError as exc:
+        if exc.status in UNSUPPORTED_CATEGORY_STATUSES:
+            return ()
+        raise
+    return energy_scores.scores_of_day(found, day, tz)
+
+
 def fetch_day(
     client: Client, user_id: str, day: date, tz: ZoneInfo, profile: Profile, now: datetime
 ) -> DayInputs:
@@ -133,6 +162,7 @@ def fetch_day(
         ),
         tonight_sleeps=tuple(s for s in found_sleeps if start <= s.start < end <= s.end),
         samsung_sleep_scores=night_scores(scores, found_sleeps, start, end),
+        samsung_energy_scores=energy_scores_of_day(client, user_id, day, tz),
     )
 
 

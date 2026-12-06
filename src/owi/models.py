@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 HC_PROVIDERS = frozenset({"google", "health_connect"})
 SAMSUNG_PROVIDER = "samsung"
@@ -22,6 +22,7 @@ HRV_RMSSD = "heart_rate_variability_rmssd"
 HRV_SDNN = "heart_rate_variability_sdnn"
 BODY_FAT = "body_fat_percentage"
 SLEEP_CATEGORY = "sleep"
+ENERGY_CATEGORY = "energy"
 
 DEFAULT_MAX_HR = 190.0
 
@@ -121,6 +122,7 @@ class HealthScore:
     recorded_at: datetime  # UTC; for a Sleep Score the start of the sleep it scores
     provider: str
     event_record_id: str | None = None  # the sleep session it scores, as Open Wearables knows it
+    zone_offset: timedelta | None = None  # the local offset of the record, when it has one
 
 
 @dataclass(frozen=True)
@@ -171,6 +173,8 @@ class DayInputs:
     tonight_sleeps: tuple[SleepSession, ...] = ()
     # Samsung's Sleep Scores of nights that ended on the day.
     samsung_sleep_scores: tuple[HealthScore, ...] = ()
+    # Samsung's Energy Scores assigned to the day (energy_scores.scores_of_day).
+    samsung_energy_scores: tuple[HealthScore, ...] = ()
 
 
 @dataclass(frozen=True)

@@ -85,6 +85,20 @@ def sleep_score(
     )
 
 
+def energy_score(
+    id_: str, value: float, recorded_at: datetime, zone_offset: timedelta | None = None
+) -> HealthScore:
+    """Samsung's Energy Score as Open Wearables serves it (synthetic)."""
+    return HealthScore(
+        id=id_,
+        category="energy",
+        value=float(value),
+        recorded_at=recorded_at,
+        provider="samsung",
+        zone_offset=zone_offset,
+    )
+
+
 def make_features(day: date, **fields: object) -> DayFeatures:
     """DayFeatures with every value filled in; override any of them by keyword."""
     night_start = datetime.combine(day, time(), tzinfo=UTC) - timedelta(hours=2)

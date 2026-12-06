@@ -470,7 +470,8 @@ function demoAuto(base: Day, scores: DayScores, random: Random): SamsungAuto | n
       ? Math.round(clamp(0.55 * apple + 0.45 * (performance ?? apple) + vary(-6, 6), 0, 100))
       : null;
   if (steps === null && activeKcal === null && sleep === null) return null;
-  return { steps, active_kcal: activeKcal, sleep_score: sleep };
+  // The demo has no real Energy Score from Samsung; it stays an entry and an estimate.
+  return { steps, active_kcal: activeKcal, sleep_score: sleep, energy_score: null };
 }
 
 /** The entry as the form saves it once Samsung sends numbers by itself: those fields stay empty. */

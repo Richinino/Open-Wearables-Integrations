@@ -249,7 +249,7 @@ describe("numbers Samsung sends by itself", () => {
   const auto = { steps: 18230, active_kcal: 960, sleep_score: 84 };
 
   it("knows which fields Samsung sends", () => {
-    expect([...AUTO_FIELDS]).toEqual(["steps", "active_kcal", "sleep_score"]);
+    expect([...AUTO_FIELDS]).toEqual(["steps", "active_kcal", "sleep_score", "energy_score"]);
     expect(isAutoField("steps")).toBe(true);
     expect(isAutoField("distance_km")).toBe(false);
   });
@@ -278,6 +278,18 @@ describe("numbers Samsung sends by itself", () => {
     expect(tunedValue(running, "steps")).toBeNull();
     expect(tunedValue(running, "active_kcal")).toBeNull();
     expect(tunedValue(running, "sleep_score")).toBe(84);
+  });
+
+  it("lets the Energy Score Samsung sent fill in, a day still running included, and the entry win", () => {
+    const sent = { ...auto, energy_score: 71 };
+    const running = makeDay("2026-10-16", { complete: false, samsung_auto: sent });
+    expect(tunedValue(running, "energy_score")).toBe(71);
+    expect(autoValue(running, "energy_score")).toBe(71);
+    expect(autoFields(running)).toContain("energy_score");
+    const entered = makeDay("2026-10-16", { samsung_auto: sent, samsung: makeEntry("2026-10-16", { energy_score: 60 }) });
+    expect(tunedValue(entered, "energy_score")).toBe(60);
+    // An older response without the field has no Energy Score from Samsung.
+    expect(autoValue(makeDay("2026-10-16", { samsung_auto: auto }), "energy_score")).toBeNull();
   });
 
   it("leaves Samsung's own fields out of a save", () => {

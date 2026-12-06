@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -27,7 +27,31 @@ _ASLEEP = "asleep"
 
 
 class OWError(RuntimeError):
-    """The Open Wearables API could not be reached or answered with an error."""
+    """The Open Wearables API could not be reached or answered with an error.
+
+    `status` is the HTTP status when the API answered, None when it could not be reached.
+    """
+
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+def _parse_offset(value: object) -> timedelta | None:
+    """A record's zone offset: "+02:00", "-0530", "Z" or seconds; None when unreadable."""
+    if isinstance(value, int | float) and not isinstance(value, bool):
+        return timedelta(seconds=value)
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if text in ("Z", "z", "UTC"):
+        return timedelta(0)
+    if len(text) in (5, 6) and text[0] in "+-":
+        digits = text[1:].replace(":", "")
+        if len(digits) == 4 and digits.isdigit():
+            delta = timedelta(hours=int(digits[:2]), minutes=int(digits[2:]))
+            return -delta if text[0] == "-" else delta
+    return None
 
 
 def _parse_time(value: str) -> datetime:
@@ -108,7 +132,8 @@ class OWClient:
             response = self._http.get(path, params=params)
             response.raise_for_status()
         except httpx.HTTPError as exc:
-            raise OWError(f"Open Wearables API request failed for {path}: {exc}") from exc
+            status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
+            raise OWError(f"Open Wearables API request failed for {path}: {exc}", status) from exc
         return _json(response, path)
 
     def _pages(self, path: str, params: list[tuple[str, str]]) -> Iterator[dict[str, Any]]:
@@ -166,7 +191,8 @@ class OWClient:
             response = self._http.get(path)
             response.raise_for_status()
         except httpx.HTTPError as exc:
-            raise OWError(f"Open Wearables API request failed for {path}: {exc}") from exc
+            status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
+            raise OWError(f"Open Wearables API request failed for {path}: {exc}", status) from exc
         body = _json(response, path)
         if not isinstance(body, list):
             raise OWError(f"Open Wearables API answered {path} with an unexpected body")
@@ -271,6 +297,7 @@ class OWClient:
                 recorded_at=_parse_time(item["recorded_at"]),
                 provider=(item.get("provider") or provider).lower(),
                 event_record_id=item.get("event_record_id"),
+                zone_offset=_parse_offset(item.get("zone_offset")),
             )
             for item in self._offset_pages(f"/users/{user_id}/health-scores", params)
             if item.get("value") is not None
