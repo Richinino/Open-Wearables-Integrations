@@ -18,6 +18,10 @@ Vytvorí lokálny priečinok open-wearables-backups/snapshot-DÁTUM-ČAS v použ
 
 Automatické zálohovanie mimo notebooku nebolo nastavené, podľa dohody pred plánovaným presunom na druhý PC.
 
+**MCP server pre Claude**
+
+Služba `mcp` v docker/compose.yml sprístupní vypočítané hodnoty webu iba na čítanie; postup a pripojenie v claude.ai sú v [docs/mcp.md](mcp.md).
+
 **Ochrana upstream služieb**
 
 Prenositeľná konfigurácia je docker/open-wearables.override.yml. Na existujúcej bežiacej inštancii ju po zálohe aplikuje:

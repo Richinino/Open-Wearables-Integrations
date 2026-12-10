@@ -45,6 +45,10 @@ def main() -> int:
         if mode == "api":
             with urllib.request.urlopen("http://127.0.0.1:8787/ready", timeout=5) as response:
                 return 0 if response.status == 200 else 1
+        if mode == "mcp":
+            port = int(os.environ.get("OWI_MCP_PORT", "8788"))
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=5) as response:
+                return 0 if response.status == 200 else 1
         if mode == "sync":
             state = read_status(Path(os.environ.get("OWI_DATA_DIR", "data")))
             last = datetime.fromisoformat(state["last_success_at"])

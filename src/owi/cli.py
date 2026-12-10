@@ -884,6 +884,12 @@ def _cmd_serve(args: argparse.Namespace, settings: Settings) -> int:
     return 0
 
 
+def _cmd_mcp(args: argparse.Namespace, settings: Settings) -> int:
+    from owi import mcp_server
+
+    return mcp_server.serve(settings, args.host, args.port)
+
+
 def _cmd_accounts_create_admin(args: argparse.Namespace, settings: Settings) -> int:
     if not users.FOLDER_ID.fullmatch(args.ow_user):
         raise AccountError("invalid", fields={"ow_user_id": "neplatné ID"})
@@ -969,6 +975,13 @@ def _parser() -> argparse.ArgumentParser:
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8787)
     serve.set_defaults(run=_cmd_serve)
+
+    mcp = commands.add_parser(
+        "mcp", help="MCP server len na čítanie (pre Claude); cesta nesie OWI_MCP_PATH_TOKEN"
+    )
+    mcp.add_argument("--host", default="127.0.0.1")
+    mcp.add_argument("--port", type=int, default=8788)
+    mcp.set_defaults(run=_cmd_mcp)
     return parser
 
 

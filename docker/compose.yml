@@ -73,6 +73,35 @@ services:
       retries: 3
       start_period: 30s
 
+  # MCP server for Claude (claude.ai custom connector), read-only. It reads the same results
+  # as the API in process (owi.serve.respond), through a read-only mount of the whole data
+  # folder, and has no tokens of the API and no Open Wearables key. The endpoint is
+  # /mcp/<OWI_MCP_PATH_TOKEN>; any other path answers 404. Publish only that path
+  # (docs/mcp.md), never /health.
+  mcp:
+    <<: *runtime
+    image: owi:${OWI_IMAGE_TAG:-local}
+    command: ["owi", "mcp", "--host", "0.0.0.0", "--port", "8788"]
+    init: true
+    environment:
+      OWI_MCP_PATH_TOKEN: ${OWI_MCP_PATH_TOKEN:?set OWI_MCP_PATH_TOKEN in .env and pass --env-file .env}
+      OWI_MCP_ACCOUNT: ${OWI_MCP_ACCOUNT:-}
+      OWI_TIMEZONE: ${OWI_TIMEZONE:-Europe/Bratislava}
+      OWI_DATA_DIR: /data
+    volumes:
+      - ../data:/data:ro
+    ports:
+      # Local only; Tailscale Funnel publishes the secret path over HTTPS.
+      - "127.0.0.1:8788:8788"
+    depends_on:
+      - owi
+    healthcheck:
+      test: ["CMD", "python", "-m", "owi.health", "mcp"]
+      interval: 30s
+      timeout: 8s
+      retries: 3
+      start_period: 30s
+
 networks:
   openwearables:
     external: true

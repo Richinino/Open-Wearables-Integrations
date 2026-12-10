@@ -29,6 +29,8 @@ class Settings:
     basal_kcal: float | None = None
     serve_token: str = ""
     write_token: str = ""
+    mcp_path_token: str = ""
+    mcp_account: str | None = None
     age: int | None = None
     sex: str | None = None
     # Set for one account's sync: its birth date and its folders instead of the single-user ones.
@@ -108,6 +110,8 @@ def load_settings(
         basal_kcal=_float(values, "OWI_BASAL_KCAL"),
         serve_token=values.get("OWI_SERVE_TOKEN") or "",
         write_token=values.get("OWI_WRITE_TOKEN") or "",
+        mcp_path_token=values.get("OWI_MCP_PATH_TOKEN") or "",
+        mcp_account=values.get("OWI_MCP_ACCOUNT") or None,
         age=int(values["OWI_AGE"]) if values.get("OWI_AGE") else None,
         sex=(values.get("OWI_SEX") or "").strip().lower() or None,
     )
