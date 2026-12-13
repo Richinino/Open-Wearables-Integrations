@@ -452,7 +452,7 @@ def extract(
     return DayFeatures(
         day=inputs.day,
         complete=result.complete,
-        wear_minutes=len(minute_hr),
+        wear_minutes=heart.worn_minutes(inputs.samples, minute_hr),
         resting_hr=result.hr_resting,
         sleep_rhr=low[0] if low else None,
         sleep_hr_low_at=low[1] if low else None,

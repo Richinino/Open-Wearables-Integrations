@@ -7,7 +7,7 @@ import pytest
 
 from owi import load
 from owi.features import extract
-from owi.heart import minute_series
+from owi.heart import APPLE_MAX_WEAR_GAP, minute_series
 from owi.models import (
     ACTIVE_ENERGY,
     HEART_RATE,
@@ -17,6 +17,7 @@ from owi.models import (
     Profile,
     SleepInterval,
     SleepSession,
+    SourceRef,
     WorkoutResult,
 )
 from owi.score_models import MALE, DayFeatures, Person
@@ -179,6 +180,100 @@ def test_only_heart_rate_samples_count_as_worn_minutes():
     samples = [*hr_minutes(local(9), [70.0] * 3), sample(local(10), "steps", 500)]
 
     assert run(samples).wear_minutes == 3
+
+
+APPLE = SourceRef("apple", "Apple Watch", "Watch0,0")
+SAMSUNG = SourceRef("samsung", "Galaxy Watch", "SM-R000")
+
+
+def every(step: int, first: datetime, last: datetime, source: SourceRef) -> list:
+    """One heart-rate sample every `step` minutes from `first` up to and including `last`."""
+    count = int((last - first) / timedelta(minutes=step))
+    return [
+        sample(first + timedelta(minutes=step * i), "heart_rate", 70.0, source)
+        for i in range(count + 1)
+    ]
+
+
+def test_apple_samples_every_five_minutes_cover_the_whole_day_as_worn():
+    samples = every(5, START, END - timedelta(minutes=1), APPLE)
+
+    assert run(samples).wear_minutes == 1440 - 4  # the last reading covers only its own minute
+
+
+def test_apple_wear_is_capped_at_a_full_day_and_never_counts_past_the_last_reading():
+    samples = every(1, START, END - timedelta(minutes=1), APPLE)
+
+    assert run(samples).wear_minutes == 1440
+
+
+def test_apple_gap_longer_than_the_limit_is_not_worn():
+    samples = [*every(5, local(8), local(10), APPLE), *every(5, local(12), local(14), APPLE)]
+
+    # 8:00-10:00 and 12:00-14:00 are bridged; the two hours between are not.
+    assert run(samples).wear_minutes == 120 + 120 + 2
+
+
+def test_apple_gap_at_the_limit_is_worn_and_just_over_it_is_not():
+    limit = int(APPLE_MAX_WEAR_GAP / timedelta(minutes=1))
+    at_limit = [sample(local(8), "heart_rate", 70.0, APPLE)]
+    at_limit.append(sample(local(8) + timedelta(minutes=limit), "heart_rate", 70.0, APPLE))
+    over = [sample(local(8), "heart_rate", 70.0, APPLE)]
+    over.append(sample(local(8) + timedelta(minutes=limit + 1), "heart_rate", 70.0, APPLE))
+
+    assert run(at_limit).wear_minutes == limit + 1
+    assert run(over).wear_minutes == 2
+
+
+def test_apple_wear_respects_the_day_boundaries():
+    # Samples are cut to the local day before extract; a gap is bridged only between samples
+    # inside it, so nothing leaks over midnight in either direction.
+    samples = [
+        sample(START, "heart_rate", 70.0, APPLE),
+        sample(START + timedelta(minutes=5), "heart_rate", 70.0, APPLE),
+        sample(END - timedelta(minutes=5), "heart_rate", 70.0, APPLE),
+    ]
+
+    assert run(samples).wear_minutes == 5 + 1 + 1
+
+
+def test_apple_provider_alias_is_treated_the_same():
+    samples = every(5, local(8), local(10), SourceRef("apple_health", "Health"))
+
+    assert run(samples).wear_minutes == 121 - 1 + 1  # 8:00-10:00 bridged, 10:00 itself
+
+
+def test_other_providers_still_count_one_minute_per_reading():
+    for source in (SAMSUNG, HC_SHEALTH, SourceRef("garmin")):
+        samples = every(5, local(8), local(10), source)
+
+        assert run(samples).wear_minutes == len(samples) == 25
+
+
+def test_other_providers_are_bit_identical_to_the_distinct_minute_count():
+    samples = [
+        *hr_minutes(local(8), [70.0] * 90, SAMSUNG),
+        *every(7, local(12), local(15), SAMSUNG),
+        sample(local(20, 0, 30), "heart_rate", 80.0, HC_SHEALTH),
+        sample(local(20, 0, 50), "heart_rate", 82.0, HC_SHEALTH),
+    ]
+
+    assert run(samples).wear_minutes == len(minute_series(samples))
+
+
+def test_mixed_sources_count_the_union_of_minutes_and_apple_bridged_gaps():
+    apple = every(5, local(8), local(9), APPLE)  # 8:00-9:00 bridged: 61 minutes
+    samsung = hr_minutes(local(8, 30), [70.0] * 60, SAMSUNG)  # 8:30-9:29, overlaps 30 minutes
+
+    # Union 8:00-9:29 = 90 minutes; the overlap is counted once, Samsung is never bridged.
+    assert run([*apple, *samsung]).wear_minutes == 90
+
+
+def test_samsung_readings_are_not_bridged_next_to_apple_ones():
+    samsung = every(5, local(8), local(9), SAMSUNG)
+    apple = [sample(local(15), "heart_rate", 70.0, APPLE)]
+
+    assert run([*samsung, *apple]).wear_minutes == 13 + 1
 
 
 # Reference heart rates

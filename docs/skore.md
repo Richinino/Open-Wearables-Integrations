@@ -219,7 +219,7 @@ Nočný tep `A` = priemer tepu 00:00–07:00 z minút bez krokov **[PUB]**; owi 
 | **Stav záťaže** (týždeň) | Polar Cardio Load status | vysoká |
 | **Varovanie** | NightSignal | publikované |
 
-Skóre regenerácie sa ukazuje až po 14 nociach, porovnania s priemerom po 7 dňoch **[A, výrobcovia 7–14]**, a len pre deň, ktorý má zaznamenaný hlavný spánok; Oura ho tiež počíta až po noci **[V]**. Dni s menej ako 1 000 minútami nameraného tepu sa do základov nerátajú **[PUB, Radin 2020]**.
+Skóre regenerácie sa ukazuje až po 14 nociach, porovnania s priemerom po 7 dňoch **[A, výrobcovia 7–14]**, a len pre deň, ktorý má zaznamenaný hlavný spánok; Oura ho tiež počíta až po noci **[V]**. Dni s menej ako 1 000 minútami nameraného tepu sa do základov nerátajú **[PUB, Radin 2020]**. Minúty nosenia (`wear_minutes`) sú minúty s nameraným tepom. Apple Watch meria v pokoji tep len raz za 4–10 min, preto pri zdroji `apple` (aj `apple_health`) rátame ako nosené aj minúty medzi dvoma po sebe idúcimi vzorkami, ak je medzera najviac 15 min (`APPLE_MAX_WEAR_GAP`); dlhšia medzera je hodinky dole alebo nabíjanie a nerátá sa **[A]**. Pri ostatných zdrojoch (Samsung, Health Connect) sa nič nemení. Keď sa v jednom dni miešajú zdroje, platí zjednotenie minút (prekryv sa počíta raz, medzery sa dopĺňajú len medzi vzorkami Apple). Strop je 1 440 min a deň sa ohraničuje miestnou polnocou ako inde. Mení sa len `wear_minutes`; tepové zóny, TRIMP a priemery ostávajú z minútových priemerov tepu.
 
 ## 7. Dolaďovanie podľa zápisov zo Samsungu
 

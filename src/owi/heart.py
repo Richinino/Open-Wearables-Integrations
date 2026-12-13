@@ -16,6 +16,13 @@ LIGHT_SHARE = 0.50
 MODERATE_SHARE = 0.70
 VIGOROUS_SHARE = 0.85
 _ONE_MINUTE = timedelta(minutes=1)
+# Apple Watch measures heart rate at rest only every few minutes (typically 4-10), so its
+# minute series is sparse while the watch is on the wrist. A gap between two consecutive Apple
+# readings up to this long still counts as worn; a longer one means the watch was off or charging.
+# 15 minutes covers the sparsest resting cadence with margin, and stays well below a charge.
+APPLE_MAX_WEAR_GAP = timedelta(minutes=15)
+_APPLE_PROVIDERS = frozenset({"apple", "apple_health"})
+_MINUTES_PER_DAY = 1440
 
 
 @dataclass(frozen=True)
@@ -39,6 +46,30 @@ def minute_series(samples: Iterable[Sample]) -> dict[datetime, float]:
         if item.type == HEART_RATE:
             buckets[item.timestamp.replace(second=0, microsecond=0)].append(item.value)
     return {minute: fmean(buckets[minute]) for minute in sorted(buckets)}
+
+
+def worn_minutes(samples: Iterable[Sample], minute_hr: Mapping[datetime, float]) -> int:
+    """Minutes of the day the watch was worn: the minutes with a heart-rate reading.
+
+    Minutes inside gaps of at most APPLE_MAX_WEAR_GAP between consecutive readings from an
+    Apple provider count too. Other providers (Samsung, Health Connect, ...) send one reading
+    per minute, so their count is exactly len(minute_hr). With several providers in one day the
+    result is the union: minutes with any reading, plus the Apple-bridged gaps. Capped at 1440.
+    """
+    apple = sorted(
+        {
+            item.timestamp.replace(second=0, microsecond=0)
+            for item in samples
+            if item.type == HEART_RATE and item.source.provider in _APPLE_PROVIDERS
+        }
+    )
+    if len(apple) < 2:
+        return len(minute_hr)
+    worn = set(minute_hr)
+    for before, after in zip(apple, apple[1:], strict=False):
+        if after - before <= APPLE_MAX_WEAR_GAP:
+            worn.update(before + _ONE_MINUTE * i for i in range((after - before) // _ONE_MINUTE))
+    return min(len(worn), _MINUTES_PER_DAY)
 
 
 def resting_hr(minute_hr: Mapping[datetime, float]) -> float | None:
