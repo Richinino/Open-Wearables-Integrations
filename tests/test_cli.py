@@ -1190,7 +1190,7 @@ def test_the_loop_survives_a_locked_accounts_store(env, monkeypatch, capsys):
     with pytest.raises(KeyboardInterrupt):
         cli.main(["sync", "--from", "2026-10-12", "--to", "2026-10-12", "--loop", "5"])
 
-    assert len(opened) == 2
+    assert len(opened) == 3  # the failed round, the new-account check, the second round
     assert "OperationalError" in capsys.readouterr().err
     assert day_of(env, "ow-a").steps == 111
 
@@ -1242,3 +1242,219 @@ def test_a_failing_inbox_step_does_not_stop_the_sync(env, monkeypatch, capsys):
     assert day_of(env, "ow-a").steps == 111
     with open_accounts(env) as store:
         assert store.system_get("last_sync_ok") == "0"
+
+
+# The first sync of a new account
+
+EARLY_DAY = date(2026, 3, 2)
+
+
+def loop_args(**kwargs):
+    import argparse
+
+    values = {"days": 3, "to": None, "from_": None, "loop": 600, "command": "sync"}
+    return argparse.Namespace(**{**values, **kwargs})
+
+
+def spy_sync_once(monkeypatch) -> list[tuple[str, list[date]]]:
+    calls = []
+    real = cli._sync_once
+
+    def counting(settings, days, *args, **kwargs):
+        calls.append((settings.db_path.parent.name, list(days)))
+        return real(settings, days, *args, **kwargs)
+
+    monkeypatch.setattr(cli, "_sync_once", counting)
+    return calls
+
+
+def new_account_env(env, monkeypatch, *ids):
+    at(monkeypatch, NOW)
+    for ow_user_id in ids:
+        add_account(env, ow_user_id, f"{ow_user_id}@example.test")
+    clients = {
+        ow_user_id: FakeClient(
+            [
+                sample(START, STEPS, 100, HC_SHEALTH),
+                sample(utc(2026, 3, 2, 22), STEPS, 50, HC_SHEALTH),
+            ],
+            user=ow_user_id,
+        )
+        for ow_user_id in ids
+    }
+    use_client(monkeypatch, ByUser(clients))
+    return settings_of(env)
+
+
+def settings_of(env):
+    return cli.load_settings(env_file=None)
+
+
+def recent_days():
+    return [date(2026, 10, 14), date(2026, 10, 15), date(2026, 10, 16)]
+
+
+def marker_of(env, ow_user_id):
+    return paths_of(env, ow_user_id).folder / cli.HISTORY_MARKER
+
+
+def test_a_paired_account_without_a_folder_or_with_a_marker_is_new(env):
+    paths = paths_of(env, "ow-a")
+    assert cli._needs_first_sync(paths)
+    paths.folder.mkdir(parents=True)
+    with Store(paths.db_path):
+        pass
+    assert not cli._needs_first_sync(paths)
+    marker_path = marker_of(env, "ow-a")
+    marker_path.write_text("{}", "utf-8")
+    assert cli._needs_first_sync(paths)
+
+
+def test_new_accounts_are_synced_alone_with_recent_days_first_and_then_the_history(
+    env, monkeypatch
+):
+    settings = new_account_env(env, monkeypatch, "ow-old", "ow-new")
+    paths_of(env, "ow-old").folder.mkdir(parents=True)
+    with Store(paths_of(env, "ow-old").db_path):
+        pass
+    calls = spy_sync_once(monkeypatch)
+
+    cli._sync_new_accounts(settings, recent_days(), NOW, {})
+
+    assert [name for name, _ in calls] == ["ow-new", "ow-new"]
+    assert calls[0][1] == recent_days()
+    assert calls[1][1][0] == date(2026, 1, 1)
+    assert calls[1][1][-1] == date(2026, 10, 13)
+    assert day_of(env, "ow-new", EARLY_DAY).steps == 50
+    assert not marker_of(env, "ow-new").exists()
+    assert day_of(env, "ow-old", EARLY_DAY) is None
+
+
+def test_the_history_start_can_be_set_by_date_or_by_days(env, monkeypatch):
+    settings = new_account_env(env, monkeypatch)
+    monkeypatch.setenv("OWI_INITIAL_HISTORY_FROM", "2026-09-01")
+    assert cli._history_start(settings, NOW) == date(2026, 9, 1)
+    monkeypatch.setenv("OWI_INITIAL_HISTORY_FROM", "30")
+    assert cli._history_start(settings, NOW) == date(2026, 9, 16)
+    monkeypatch.setenv("OWI_INITIAL_HISTORY_FROM", "nonsense")
+    assert cli._history_start(settings, NOW) == date(2026, 1, 1)
+
+
+def test_a_crash_during_the_history_repeats_it_and_success_never_repeats_it(env, monkeypatch):
+    settings = new_account_env(env, monkeypatch, "ow-new")
+    real = cli._sync_once
+    state = {"crash": True}
+
+    def crashing(cfg, days, *args, **kwargs):
+        if state["crash"] and days[0] == date(2026, 1, 1):
+            raise OSError("boom")
+        return real(cfg, days, *args, **kwargs)
+
+    monkeypatch.setattr(cli, "_sync_once", crashing)
+    failed = {}
+
+    cli._sync_new_accounts(settings, recent_days(), NOW, failed)
+
+    assert marker_of(env, "ow-new").exists()
+    assert paths_of(env, "ow-new").db_path.exists()
+    assert failed  # remembered for the retry pause
+    state["crash"] = False
+    cli._sync_new_accounts(settings, recent_days(), NOW, failed)  # paused
+    assert marker_of(env, "ow-new").exists()
+    cli._sync_new_accounts(settings, recent_days(), NOW + cli.NEW_ACCOUNT_RETRY, failed)
+    assert not marker_of(env, "ow-new").exists()
+    assert day_of(env, "ow-new", EARLY_DAY).steps == 50
+
+    calls = spy_sync_once(monkeypatch)
+    cli._sync_new_accounts(settings, recent_days(), NOW + 2 * cli.NEW_ACCOUNT_RETRY, failed)
+    assert calls == []
+    assert cli._sync_accounts(settings, recent_days(), NOW)
+    assert [days for _, days in calls] == [recent_days()]
+
+
+def test_a_failing_new_account_does_not_stop_the_others(env, monkeypatch, capsys):
+    settings = new_account_env(env, monkeypatch, "ow-bad", "ow-good")
+    real = cli._sync_once
+
+    def selective(cfg, days, *args, **kwargs):
+        if cfg.db_path.parent.name == "ow-bad":
+            raise OSError("boom")
+        return real(cfg, days, *args, **kwargs)
+
+    monkeypatch.setattr(cli, "_sync_once", selective)
+
+    cli._sync_new_accounts(settings, recent_days(), NOW, {})
+
+    assert "chyba: účet" in capsys.readouterr().err
+    assert day_of(env, "ow-good", EARLY_DAY).steps == 50
+
+
+def test_the_regular_round_gives_a_new_account_its_history_too(env, monkeypatch):
+    settings = new_account_env(env, monkeypatch, "ow-new")
+
+    assert cli._sync_accounts(settings, recent_days(), NOW)
+
+    assert day_of(env, "ow-new", EARLY_DAY).steps == 50
+    assert not marker_of(env, "ow-new").exists()
+
+
+def test_existing_accounts_without_a_marker_get_no_history(env, monkeypatch):
+    settings = new_account_env(env, monkeypatch, "ow-old")
+    assert cli._sync_accounts(settings, [DAY], NOW)
+    marker_of(env, "ow-old").unlink(missing_ok=True)
+    calls = spy_sync_once(monkeypatch)
+
+    assert cli._sync_accounts(settings, recent_days(), NOW)
+    cli._sync_new_accounts(settings, recent_days(), NOW, {})
+
+    assert [days for _, days in calls] == [recent_days()]
+
+
+def test_the_loop_waits_in_short_steps_and_checks_for_new_accounts(env, monkeypatch):
+    settings = new_account_env(env, monkeypatch)
+    sleeps, checks = [], []
+    monkeypatch.setattr(cli.time, "sleep", sleeps.append)
+    monkeypatch.setattr(cli, "_sync_new_accounts", lambda *args: checks.append(1))
+
+    cli._wait_for_next_round(loop_args(loop=100), settings, {})
+
+    assert sleeps == [15] * 6 + [10]
+    assert len(checks) == 7
+    monkeypatch.setenv("OWI_NEW_ACCOUNT_CHECK_SECONDS", "40")
+    sleeps.clear()
+    cli._wait_for_next_round(loop_args(loop=100), settings, {})
+    assert sleeps == [40, 40, 20]
+
+
+def test_a_failing_check_does_not_end_the_wait(env, monkeypatch, capsys):
+    settings = new_account_env(env, monkeypatch)
+    sleeps = []
+    monkeypatch.setattr(cli.time, "sleep", sleeps.append)
+
+    def broken(*args):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(cli, "_sync_new_accounts", broken)
+
+    cli._wait_for_next_round(loop_args(loop=30), settings, {})
+
+    assert sleeps == [15, 15]
+    assert "chyba: nové účty" in capsys.readouterr().err
+
+
+def test_without_accounts_db_the_wait_syncs_nothing_and_the_legacy_round_is_unchanged(
+    env, monkeypatch
+):
+    at(monkeypatch, NOW)
+    monkeypatch.setenv("OWI_USER_ID", "ow-legacy")
+    settings = settings_of(env)
+    use_client(monkeypatch, FakeClient([sample(START, STEPS, 777, HC_SHEALTH)], user="ow-legacy"))
+    monkeypatch.setattr(cli.time, "sleep", lambda seconds: None)
+    calls = spy_sync_once(monkeypatch)
+
+    cli._wait_for_next_round(loop_args(loop=60), settings, {})
+    assert calls == []
+
+    assert sync("2026-10-12") == 0
+    assert [days for _, days in calls] == [[DAY]]
+    assert not (env / "data" / "users").exists()

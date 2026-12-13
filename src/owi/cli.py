@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import sqlite3
 import sys
@@ -59,6 +60,10 @@ DEFAULT_SYNC_DAYS = 3
 SYNC_BATCH_DAYS = 14
 ARRIVING_DAYS = 7
 SOURCES_EVERY = timedelta(hours=24)
+# A new account is looked for in short steps while `owi sync --loop` waits.
+NEW_ACCOUNT_STEP_S = 15
+NEW_ACCOUNT_RETRY = timedelta(minutes=5)
+HISTORY_MARKER = "initial-history.json"
 
 
 def _now() -> datetime:
@@ -476,6 +481,7 @@ def _sync_user(
     paths: users.UserPaths,
     days: list[date],
     now: datetime,
+    tune: bool = True,
 ) -> Seen:
     """Sync one account into its own folder; tune only when the account allows it."""
     user = _user_settings(settings, account, paths)
@@ -486,7 +492,7 @@ def _sync_user(
     _, last_end = day_window(max(days), tz)
     seen = Seen(covers_week=first_start <= now - timedelta(days=ARRIVING_DAYS) and last_end >= now)
     _sync_once(user, days, now, seen)
-    if account.training_consent:
+    if tune and account.training_consent:
         _tune(user, now)
     return seen
 
@@ -599,6 +605,106 @@ def _problem(what: str, exc: Exception) -> None:
     print(f"chyba: {what}: {reason}", file=sys.stderr)
 
 
+def _env_int(name: str, default: int, minimum: int = 1) -> int:
+    try:
+        return max(minimum, int(os.environ.get(name, "")))
+    except ValueError:
+        return default
+
+
+def _history_start(settings: Settings, now: datetime) -> date:
+    """First day of the history a new account gets: OWI_INITIAL_HISTORY_FROM is a date
+    (YYYY-MM-DD) or a number of days back; by default the start of the current year."""
+    current = today(ZoneInfo(settings.timezone), now)
+    raw = os.environ.get("OWI_INITIAL_HISTORY_FROM", "").strip()
+    try:
+        if raw.isdigit():
+            return current - timedelta(days=int(raw))
+        if raw:
+            return date.fromisoformat(raw)
+    except (ValueError, OverflowError):
+        pass
+    return date(current.year, 1, 1)
+
+
+def _marker_path(paths: users.UserPaths) -> Path:
+    return paths.folder / HISTORY_MARKER
+
+
+def _needs_first_sync(paths: users.UserPaths) -> bool:
+    """New = no database yet, or a marker left by an unfinished first sync. A folder with a
+    database and no marker (every account that existed before this logic) counts as done."""
+    return _marker_path(paths).exists() or not paths.db_path.exists()
+
+
+def _write_marker(paths: users.UserPaths, start: date) -> None:
+    marker = _marker_path(paths)
+    if marker.exists():
+        return
+    paths.folder.mkdir(parents=True, exist_ok=True)
+    temp = marker.with_suffix(".tmp")
+    temp.write_text(json.dumps({"from": start.isoformat()}), "utf-8")
+    os.replace(temp, marker)
+
+
+def _first_sync(
+    settings: Settings,
+    account: Account,
+    paths: users.UserPaths,
+    days: list[date],
+    now: datetime,
+) -> Seen:
+    """The recent days first, so the web shows something at once, then the history.
+
+    The marker is written before anything else and removed only after the history is stored,
+    so a crash in between repeats the whole first sync and a finished one never runs again.
+    """
+    start = _history_start(settings, now)
+    _write_marker(paths, start)
+    seen = _sync_user(settings, account, paths, days, now)
+    earlier = _days_between(start, min(days) - timedelta(days=1)) if start < min(days) else []
+    if earlier:
+        _sync_user(settings, account, paths, earlier, now, tune=False)
+    _marker_path(paths).unlink(missing_ok=True)
+    return seen
+
+
+def _sync_account(
+    settings: Settings, accounts: Accounts, account: Account, days: list[date], now: datetime
+) -> None:
+    ow_user_id = account.ow_user_id or ""
+    paths = users.user_paths(settings.data_dir, ow_user_id)
+    if _needs_first_sync(paths):
+        seen = _first_sync(settings, account, paths, days, now)
+    else:
+        seen = _sync_user(settings, account, paths, days, now)
+    _store_sources(settings, accounts, ow_user_id, seen, now)
+
+
+def _sync_new_accounts(
+    settings: Settings, days: list[date], now: datetime, failed: dict[str, datetime]
+) -> None:
+    """Between rounds: first sync of paired active accounts that are new, and only of those.
+
+    An account that failed is tried again after NEW_ACCOUNT_RETRY, not every step."""
+    if not settings.accounts_path.is_file():
+        return
+    with Accounts(settings.accounts_path) as accounts:
+        for account in accounts.paired():
+            if not _needs_first_sync(users.user_paths(settings.data_dir, account.ow_user_id or "")):
+                failed.pop(account.id, None)
+                continue
+            if account.id in failed and now - failed[account.id] < NEW_ACCOUNT_RETRY:
+                continue
+            try:
+                print(f"nový účet {account.id}: prvý prepočet")
+                _sync_account(settings, accounts, account, days, now)
+                failed.pop(account.id, None)
+            except Exception as exc:
+                _problem(f"účet {account.id}", exc)
+                failed[account.id] = now
+
+
 def _sync_accounts(settings: Settings, days: list[date], now: datetime) -> bool:
     """Sync every paired active account; a failing step does not stop the others."""
     ok = True
@@ -616,10 +722,7 @@ def _sync_accounts(settings: Settings, days: list[date], now: datetime) -> bool:
             ok = False
         for account in paired:
             try:
-                ow_user_id = account.ow_user_id or ""
-                paths = users.user_paths(settings.data_dir, ow_user_id)
-                seen = _sync_user(settings, account, paths, days, now)
-                _store_sources(settings, accounts, ow_user_id, seen, now)
+                _sync_account(settings, accounts, account, days, now)
             except Exception as exc:
                 _problem(f"účet {account.id}", exc)
                 ok = False
@@ -643,12 +746,31 @@ def _sync_accounts(settings: Settings, days: list[date], now: datetime) -> bool:
     return ok
 
 
+def _round_days(args: argparse.Namespace, settings: Settings, now: datetime) -> list[date]:
+    last = args.to or today(ZoneInfo(settings.timezone), now)
+    first = args.from_ or last - timedelta(days=args.days - 1)
+    return _days_between(first, last)
+
+
+def _wait_for_next_round(args: argparse.Namespace, settings: Settings, failed: dict) -> None:
+    """Sleep args.loop seconds in short steps, serving new accounts between the steps."""
+    step = _env_int("OWI_NEW_ACCOUNT_CHECK_SECONDS", NEW_ACCOUNT_STEP_S)
+    left = args.loop
+    while left > 0:
+        time.sleep(min(step, left))
+        left -= step
+        try:
+            now = _now()
+            _sync_new_accounts(settings, _round_days(args, settings, now), now, failed)
+        except Exception as exc:  # waiting must never end the loop
+            _problem("nové účty", exc)
+        sys.stdout.flush()
+
+
 def _sync_round(args: argparse.Namespace, settings: Settings) -> bool:
     """One pass over the requested days; False when something failed."""
     now = _now()
-    last = args.to or today(ZoneInfo(settings.timezone), now)
-    first = args.from_ or last - timedelta(days=args.days - 1)
-    days = _days_between(first, last)
+    days = _round_days(args, settings, now)
     _ensure_entries_dir(settings)
     if settings.accounts_path.is_file():
         return _sync_accounts(settings, days, now)
@@ -659,6 +781,7 @@ def _sync_round(args: argparse.Namespace, settings: Settings) -> bool:
 
 
 def _cmd_sync(args: argparse.Namespace, settings: Settings) -> int:
+    failed: dict[str, datetime] = {}
     while True:
         started = _now()
         error = None
@@ -680,7 +803,7 @@ def _cmd_sync(args: argparse.Namespace, settings: Settings) -> int:
         if not args.loop:
             return 0 if ok else 1
         sys.stdout.flush()
-        time.sleep(args.loop)
+        _wait_for_next_round(args, settings, failed)
 
 
 def _cmd_rescore(args: argparse.Namespace, settings: Settings) -> int:

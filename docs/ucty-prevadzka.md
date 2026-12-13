@@ -24,6 +24,7 @@ Zastav nové služby, obnov predošlý webový deployment a predošlý tag image
 ## Bežná správa
 
 - Registrácia vytvorí čakajúci účet. Admin ho spáruje len s overenou identitou Open Wearables. Zariadenia sa stále pripájajú v Open Wearables.
+- Nový spárovaný účet sa nečaká do ďalšieho cyklu: `owi sync --loop` počas čakania kontroluje každých 15 s (`OWI_NEW_ACCOUNT_CHECK_SECONDS`), či existuje účet bez priečinka alebo `owi.db`, a spracuje hneď len jeho. Najprv sa stiahne posledných `--days` dní, potom história od 1. januára aktuálneho roka (`OWI_INITIAL_HISTORY_FROM` = dátum `YYYY-MM-DD` alebo počet dní). Do dokončenia histórie je v priečinku používateľa súbor `initial-history.json`; po páde sa prvý sync zopakuje, po úspechu súbor zmizne a história sa už nikdy nepočíta znova. Účty, ktorých priečinok s `owi.db` už existuje a markér nemajú, sa považujú za hotové, takže nasadenie nespustí žiadny veľký prepočet. Pri chybe sa účet skúša znova po 5 minútach.
 - Obnova hesla vytvorí žiadosť v inboxe. Admin odovzdá jednorazový odkaz súkromne; aplikácia neposiela e-maily. Nový odkaz nahradí starý.
 - Prezeranie iného účtu je len na čítanie. Zmenu profilu, roly alebo párovania rob cez admin panel po návrate na svoj účet.
 - Pozastavený účet sa s existujúcou reláciou nedostane k dátam. Zmena hesla a odhlásenie zo všetkých zariadení zneplatňujú aj predchádzajúce relácie. Posledný aktívny admin musí zostať zachovaný.
