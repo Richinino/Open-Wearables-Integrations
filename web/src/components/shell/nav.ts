@@ -14,6 +14,7 @@ export const ROUTES = {
   /** /zapis with one day open, e.g. from the day page. */
   entryFor: (date: string) => `/zapis?den=${date}`,
   day: (date: string) => `/den/${date}`,
+  workout: (id: string) => `/treningy/${encodeURIComponent(id)}`,
 } as const;
 
 export interface NavItem {

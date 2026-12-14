@@ -58,7 +58,7 @@ export function WorkoutRow({
   timeZone: string;
   /** Lists across days show the date; the day page only the time. */
   showDate?: boolean;
-  /** The row opens its day. */
+  /** The row opens the workout's detail. */
   link?: boolean;
 }) {
   const when = showDate ? `${formatDay(workout.day)} · ${formatClock(workout.start, timeZone)}` : `${formatClock(workout.start, timeZone)} – ${formatClock(workout.end, timeZone)}`;
@@ -98,8 +98,8 @@ export function WorkoutRow({
   return (
     <div className="border-t border-line py-1">
       <Link
-        href={ROUTES.day(workout.day)}
-        aria-label={`${workoutLabel(workout.type)}, ${formatDay(workout.day)} o ${formatClock(workout.start, timeZone)}, ${formatDuration(workout.duration_s / 60)}, strain ${formatStrain(workout.strain)}. Otvoriť deň.`}
+        href={ROUTES.workout(workout.id)}
+        aria-label={`${workoutLabel(workout.type)}, ${formatDay(workout.day)} o ${formatClock(workout.start, timeZone)}, ${formatDuration(workout.duration_s / 60)}, strain ${formatStrain(workout.strain)}. Otvoriť detail tréningu.`}
         className={`${GRID} -mx-2 rounded-[14px] px-2 py-[9px] no-underline transition-colors hover:bg-sunk`}
       >
         {content}

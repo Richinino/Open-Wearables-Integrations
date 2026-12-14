@@ -26,6 +26,61 @@ export interface Workout {
   strain?: number | null;
 }
 
+/** One kilometre (five for cycling) of a workout; the last one may be shorter. */
+export interface TrackSplit {
+  distance_m: number;
+  duration_s: number;
+  hr_avg: number | null;
+  cadence_avg: number | null;
+  elevation_gain_m: number | null;
+  elevation_loss_m: number | null;
+}
+
+export interface TrackStats {
+  distance_m: number | null;
+  moving_s: number | null;
+  /** m/s over the moving time. */
+  speed_avg: number | null;
+  /** m/s, the fastest bucket. */
+  speed_max: number | null;
+  cadence_avg: number | null;
+  cadence_max: number | null;
+  elevation_gain_m: number | null;
+  elevation_loss_m: number | null;
+  elevation_min: number | null;
+  elevation_max: number | null;
+  power_avg: number | null;
+  power_max: number | null;
+}
+
+export type TrackSeriesName = "hr" | "speed" | "cadence" | "elevation" | "power" | "distance";
+
+/**
+ * A workout's course, as owi's GET /v1/workouts/{id} serves it. Each series has `points`
+ * values, one per `step_s` seconds from the start, null where a bucket has none; a series
+ * without any value is absent. `route` holds [offset s, east m, north m] from the route's
+ * south-west corner: the shape without the place.
+ */
+export interface WorkoutTrack {
+  id: string;
+  step_s: number;
+  points: number;
+  series: Partial<Record<TrackSeriesName, (number | null)[]>>;
+  stats: TrackStats;
+  splits: TrackSplit[];
+  split_m: number | null;
+  route: [number, number, number][];
+  /** The heart rate the zones are shares of (50, 70 and 85 %); absent from older tracks. */
+  max_hr?: number | null;
+}
+
+export interface WorkoutDetail {
+  timezone: string;
+  workout: Workout;
+  /** Null until a sync made one, e.g. for a workout only recomputed from older data. */
+  track: WorkoutTrack | null;
+}
+
 export type SleepStage = "deep" | "rem" | "light" | "awake" | "asleep";
 
 /** One stretch of the sleep stage timeline. ISO 8601, UTC. */

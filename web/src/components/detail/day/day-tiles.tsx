@@ -465,7 +465,7 @@ export function DayWorkoutsTile({ day, timeZone }: { day: Day; timeZone: string 
           <div className="pt-2">
             <WorkoutHeader />
             {workouts.map((workout) => (
-              <WorkoutRow key={workout.id} workout={workout} timeZone={timeZone} showDate={false} />
+              <WorkoutRow key={workout.id} workout={workout} timeZone={timeZone} showDate={false} link />
             ))}
           </div>
           <VendorLine>strain tréningu {VENDOR.strain} · kalórie ≈ odhad z tepu</VendorLine>
