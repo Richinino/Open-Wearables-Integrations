@@ -1487,3 +1487,4 @@ def test_sync_stores_a_workouts_track_and_fetches_it_again_only_until_it_settles
     assert track.series["hr"][0] == 150.0
     assert track.stats.distance_m == pytest.approx(1797, abs=1)
     assert track.splits[0].distance_m == 1000
+    assert track.max_hr is not None

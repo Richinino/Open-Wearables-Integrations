@@ -254,6 +254,7 @@ class WorkoutTrack:
     splits: tuple[TrackSplit, ...] = ()
     split_m: int | None = None
     route: tuple[tuple[float, ...], ...] = ()
+    max_hr: float | None = None  # the zones' reference, as owi used it for the day
 
 
 @dataclass(frozen=True)

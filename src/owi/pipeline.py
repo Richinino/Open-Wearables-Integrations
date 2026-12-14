@@ -192,7 +192,7 @@ def day_tracks(inputs: DayInputs, result: DayResult) -> list[WorkoutTrack]:
     distances = {w.id: w.distance_m for w in result.workouts}
     samples = (*inputs.samples, *inputs.track_samples)
     return [
-        tracks.build(w, samples, distances.get(w.id))
+        tracks.build(w, samples, distances.get(w.id), inputs.profile.max_hr)
         for w in inputs.workouts
         if w.id in inputs.tracked
     ]

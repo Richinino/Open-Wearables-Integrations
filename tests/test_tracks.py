@@ -169,3 +169,48 @@ def test_heart_rate_alone_gives_a_chart_without_splits():
 
     assert set(track.series) == {"hr"}
     assert track.splits == ()
+
+
+def test_a_route_on_open_wearables_coarse_grid_is_smoothed_towards_the_real_line():
+    """Open Wearables stores three decimals of a degree; a diagonal becomes a staircase."""
+    samples = []
+    for second in range(900):
+        moment = START + timedelta(seconds=second)
+        step = 2.0 * second / M_PER_DEG
+        samples += [
+            sample(moment, LATITUDE, round(LAT0 + step, 3), SAMSUNG_WATCH),
+            sample(moment, LONGITUDE, round(LON0 + step / 3, 3), SAMSUNG_WATCH),
+        ]
+
+    track = tracks.build(workout("w1", START, 15, type_="walking"), samples)
+
+    # Distance of each point from the straight line east = north * slope through the ends.
+    _, east_end, north_end = track.route[-1]
+    _, east_start, north_start = track.route[0]
+    slope = (east_end - east_start) / (north_end - north_start)
+    worst = max(
+        abs((east - east_start) - slope * (north - north_start)) / (1 + slope**2) ** 0.5
+        for _, east, north in track.route
+    )
+    assert worst < 25
+
+
+def test_a_walk_read_once_a_minute_still_adds_up():
+    """Detected walks carry one speed reading a minute; each holds until the next."""
+    samples = [
+        sample(START + timedelta(minutes=minute), SPEED, 1.4, SAMSUNG_WATCH) for minute in range(20)
+    ]
+
+    track = tracks.build(workout("w1", START, 20, type_="walking"), samples, distance_m=1700.0)
+
+    assert track.stats.moving_s == 19 * 60
+    assert track.stats.distance_m == 1700.0
+    assert [round(s.distance_m) for s in track.splits] == [1000, 700]
+
+
+def test_a_long_silence_in_a_dense_series_is_still_a_pause():
+    samples = [s for s in run() if not (120 <= (s.timestamp - START).seconds < 300)]
+
+    track = tracks.build(workout("w1", START, 10), samples)
+
+    assert track.stats.moving_s == pytest.approx(599 - 180 + 10, abs=1)

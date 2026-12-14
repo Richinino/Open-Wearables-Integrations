@@ -8,7 +8,7 @@ from bisect import bisect_left
 from collections.abc import Iterable, Sequence
 from datetime import datetime, timedelta
 from itertools import pairwise
-from statistics import fmean
+from statistics import fmean, median
 
 from owi.models import (
     CADENCE,
@@ -32,8 +32,10 @@ TRACK_TYPES = (SPEED, CADENCE, ELEVATION, LATITUDE, LONGITUDE, POWER)
 # A track of any length has at most this many points per series.
 MAX_POINTS = 720
 STEP_CHOICES = (5, 10, 15, 20, 30, 60, 120, 300)
-# A longer silence between two speed readings is a pause, not distance.
+# A silence between two speed readings longer than this, or than 1.5 times the series'
+# usual interval when it reads less often (once a minute on detected walks), is a pause.
 MAX_GAP_S = 10.0
+GAP_FACTOR = 1.5
 MOVING_SPEED = 0.5  # m/s
 # Climbs and descents smaller than this are the altimeter's noise.
 CLIMB_STEP_M = 1.0
@@ -152,14 +154,20 @@ def _positions(latitude: Sequence[Sample], longitude: Sequence[Sample]) -> list[
     return found
 
 
+def _gap_limit(samples: Sequence[Sample]) -> float:
+    gaps = [_offset(b.timestamp, a.timestamp) for a, b in pairwise(samples)]
+    return max(MAX_GAP_S, median(gaps) * GAP_FACTOR) if gaps else MAX_GAP_S
+
+
 def _speed_distance(speed: Sequence[Sample]) -> list[Distance]:
     """Cumulative distance at each speed reading, from the speed held until the next."""
     if not speed:
         return []
     total = 0.0
+    limit = _gap_limit(speed)
     found = [(speed[0].timestamp, 0.0)]
     for a, b in pairwise(speed):
-        gap = min(_offset(b.timestamp, a.timestamp), MAX_GAP_S)
+        gap = min(_offset(b.timestamp, a.timestamp), limit)
         total += max(a.value, 0.0) * gap
         found.append((b.timestamp, total))
     return found
@@ -183,7 +191,7 @@ def _moving_s(speed: Sequence[Sample]) -> float | None:
     if len(speed) < 2:
         return None
     return sum(
-        min(_offset(b.timestamp, a.timestamp), MAX_GAP_S)
+        min(_offset(b.timestamp, a.timestamp), _gap_limit(speed))
         for a, b in pairwise(speed)
         if a.value >= MOVING_SPEED
     )
@@ -283,9 +291,55 @@ def _splits(
     return tuple(found)
 
 
+def _between_steps(times: Sequence[float], values: Sequence[float]) -> list[float]:
+    """One coordinate rebuilt from its rounded readings.
+
+    Where a rounded reading changes, the real coordinate crossed the boundary halfway between
+    the two values, at about the middle of the two moments; between such crossings it moves
+    evenly. Before the first and after the last it stays inside the reading's cell. Readings
+    at full precision change every second and come back nearly as they were.
+    """
+    anchors = [
+        ((times[i - 1] + times[i]) / 2, (values[i - 1] + values[i]) / 2)
+        for i in range(1, len(values))
+        if values[i] != values[i - 1]
+    ]
+    if not anchors:
+        return list(values)
+    anchor_times = [moment for moment, _ in anchors]
+    found = []
+    for moment, value in zip(times, values, strict=True):
+        index = bisect_left(anchor_times, moment)
+        if 0 < index < len(anchors):
+            (t0, v0), (t1, v1) = anchors[index - 1], anchors[index]
+            found.append(v0 + (v1 - v0) * (moment - t0) / (t1 - t0) if t1 > t0 else v1)
+            continue
+        # Beyond the crossings: on along the nearest stretch, kept inside the reading's cell.
+        pair = anchors[:2] if index == 0 else anchors[-2:]
+        edge = pair[0] if index == 0 else pair[-1]
+        guess = edge[1]
+        if len(pair) == 2 and pair[1][0] > pair[0][0]:
+            slope = (pair[1][1] - pair[0][1]) / (pair[1][0] - pair[0][0])
+            guess = edge[1] + slope * (moment - edge[0])
+        cell = abs(edge[1] - value)  # half a grid step
+        found.append(min(max(guess, value - cell), value + cell))
+    return found
+
+
+def _smoothed(positions: Sequence[Position]) -> list[Position]:
+    """The route off Open Wearables' coarse grid (see _between_steps)."""
+    times = [_offset(moment, positions[0][0]) for moment, _, _ in positions]
+    lats = _between_steps(times, [lat for _, lat, _ in positions])
+    lons = _between_steps(times, [lon for _, _, lon in positions])
+    return [
+        (moment, lat, lon) for (moment, _, _), lat, lon in zip(positions, lats, lons, strict=True)
+    ]
+
+
 def _route(positions: Sequence[Position], start: datetime) -> tuple[tuple[float, ...], ...]:
     if len(positions) < 2:
         return ()
+    positions = _smoothed(positions)
     south = min(lat for _, lat, _ in positions)
     west = min(lon for _, _, lon in positions)
     mid = math.radians(fmean(lat for _, lat, _ in positions))
@@ -321,6 +375,7 @@ def build(
     workout: Workout,
     samples: Sequence[Sample],
     distance_m: float | None = None,
+    max_hr: float | None = None,
 ) -> WorkoutTrack:
     """The track of one workout from its samples (the day's heart rate and the track types).
 
@@ -381,4 +436,5 @@ def build(
         splits=splits,
         split_m=split_m if splits else None,
         route=_route(positions, workout.start),
+        max_hr=max_hr,
     )
