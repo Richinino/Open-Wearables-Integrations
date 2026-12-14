@@ -21,6 +21,7 @@ class SessionController(private val api: MobileApi, private val store: Credentia
     private var dailyEpoch = 0L
     private var loadTicket = 0L
     private var dailyJob: Job? = null
+    private var workoutJob: Job? = null
 
     fun restore() {
         val saved = runCatching { store.read() }.getOrNull()
@@ -114,6 +115,31 @@ class SessionController(private val api: MobileApi, private val store: Credentia
         ++dailyEpoch
         dailyJob?.cancel()
         dailyJob = null
+        workoutJob?.cancel()
+        workoutJob = null
+    }
+
+    /** Loads the track of the workout [id] opened in the activity screen; a later call replaces it. */
+    fun loadWorkout(id: String) {
+        val saved = credential
+        val session = mutableState.value.session
+        if (saved == null || session == null || session.account.status != "active") return
+        if (mutableState.value.workout?.id == id && mutableState.value.workout?.track is DailyResult.Ok) return
+        val epoch = dailyEpoch
+        workoutJob?.cancel()
+        mutableState.value = mutableState.value.copy(workout = WorkoutTrackState(id))
+        workoutJob = scope.launch {
+            val result = fetchDaily(epoch) { api.workoutTrack(saved, session, id) } ?: return@launch
+            val state = mutableState.value
+            if (epoch != dailyEpoch || state.session?.identity != session.identity || state.workout?.id != id) return@launch
+            mutableState.value = state.copy(workout = WorkoutTrackState(id, result))
+        }
+    }
+
+    fun closeWorkout() {
+        workoutJob?.cancel()
+        workoutJob = null
+        if (mutableState.value.workout != null) mutableState.value = mutableState.value.copy(workout = null)
     }
 
     /** Loads insights and journal of [day] in parallel; each block resolves on its own. */

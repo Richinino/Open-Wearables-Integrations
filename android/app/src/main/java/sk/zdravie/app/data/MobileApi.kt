@@ -14,4 +14,7 @@ interface MobileApi {
     /** [patch] carries only the changed fields; `null` clears a value. */
     fun saveJournal(credential: SessionCredential, session: AppSession, day: String, patch: JSONObject,
         expectedRevision: Long): DailyResult<JournalState>
+    /** A workout's track; [DailyResult.Unsupported] when the server or owi does not know the workout. */
+    fun workoutTrack(credential: SessionCredential, session: AppSession, id: String): DailyResult<WorkoutTrack?> =
+        DailyResult.Unsupported
 }

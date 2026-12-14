@@ -40,6 +40,8 @@ class MainActivity:ComponentActivity() {
                 onLoadDaily = model::loadDaily,
                 onSaveJournal = model::saveJournal,
                 onAdoptConflict = model::adoptConflict,
+                onLoadWorkout = model::loadWorkout,
+                onCloseWorkout = model::closeWorkout,
                 clock = { now })
         }
     }

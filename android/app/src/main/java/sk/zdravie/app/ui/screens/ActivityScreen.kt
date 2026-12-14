@@ -16,6 +16,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,6 +39,7 @@ import sk.zdravie.app.logic.Metrics
 import sk.zdravie.app.logic.Scores
 import sk.zdravie.app.model.Dataset
 import sk.zdravie.app.model.Workout
+import sk.zdravie.app.model.WorkoutTrackState
 import sk.zdravie.app.ui.components.Eyebrow
 import sk.zdravie.app.ui.components.MiniBars
 import sk.zdravie.app.ui.components.Sparkline
@@ -53,8 +55,8 @@ import sk.zdravie.app.ui.theme.panelColor
 
 /**
  * Steps with 30 days, strain over 14 days, cardio load over 8 weeks, four day tiles, zones and the
- * workouts of 30 days. A workout opens in a bottom sheet with zones, heart rate, strain, energy,
- * distance and, for running and walking only, the pace.
+ * workouts of 30 days. A workout opens in a bottom sheet with its summary and, once loaded, its track:
+ * heart rate, pace or speed, elevation and cadence over time, the route's shape and the splits.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -65,6 +67,9 @@ fun ActivityScreen(
     initial: String,
     onDate: (String) -> Unit,
     onAccount: () -> Unit,
+    workoutTrack: WorkoutTrackState? = null,
+    onOpenWorkout: (String) -> Unit = {},
+    onCloseWorkout: () -> Unit = {},
 ) {
     val t = LocalZTokens.current
     val byDay = remember(dataset) { Metrics.indexByDay(dataset.days) }
@@ -81,6 +86,7 @@ fun ActivityScreen(
     }
     var open by rememberSaveable { mutableStateOf<String?>(null) }
     val selected = workouts.firstOrNull { it.id == open }
+    LaunchedEffect(selected?.id) { selected?.id?.let(onOpenWorkout) }
 
     DayScaffold("Aktivita", date, dataset.firstDay, today, initial, onDate, onAccount, "activity-list") {
         item(key = "steps") {
@@ -148,11 +154,11 @@ fun ActivityScreen(
 
     if (selected != null) {
         ModalBottomSheet(
-            onDismissRequest = { open = null },
+            onDismissRequest = { open = null; onCloseWorkout() },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = panelColor(t),
         ) {
-            WorkoutDetail(selected, dataset.timezone)
+            WorkoutDetail(selected, dataset.timezone, workoutTrack?.takeIf { it.id == selected.id }?.track)
         }
     }
 }
@@ -199,29 +205,4 @@ internal fun paceText(workout: Workout): String? {
     val whole = pace.toInt()
     val seconds = ((pace - whole) * 60).toInt()
     return "$whole:${seconds.toString().padStart(2, '0')} min/km"
-}
-
-@Composable
-private fun WorkoutDetail(workout: Workout, tz: String) {
-    val t = LocalZTokens.current
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 24.dp).navigationBarsPadding().testTag("workout-sheet"),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Eyebrow("${Format.formatDay(workout.day)} · ${Format.formatClock(workout.start, tz)} → ${Format.formatClock(workout.end, tz)}")
-        Text(Format.workoutLabel(workout.type), style = ZType.title, color = t.ink)
-        Text(Format.formatDuration(workout.durationS?.div(60)), style = ZType.figure, color = t.ink)
-        ZoneBar(workout.zoneLightMin, workout.zoneModerateMin, workout.zoneVigorousMin, contentDescription = "Zóny tepu tréningu")
-        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            DayTile("Tep min / priem / max", "${Format.formatInt(workout.hrMin)} / ${Format.formatInt(workout.hrAvg)} / ${Format.formatInt(workout.hrMax)}", Modifier.weight(1f).fillMaxHeight())
-            DayTile("Strain", Scores.formatStrain(workout.strain), Modifier.weight(1f).fillMaxHeight())
-        }
-        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            DayTile("Energia", Format.approx(Format.formatKcal(workout.kcalEst)), Modifier.weight(1f).fillMaxHeight())
-            DayTile("Vzdialenosť", Format.formatDistance(workout.distanceM), Modifier.weight(1f).fillMaxHeight())
-        }
-        paceText(workout)?.let { pace ->
-            Text("Tempo $pace", style = urbanist(16.sp, FontWeight.Medium), color = t.ink, modifier = Modifier.testTag("pace"))
-        }
-    }
 }

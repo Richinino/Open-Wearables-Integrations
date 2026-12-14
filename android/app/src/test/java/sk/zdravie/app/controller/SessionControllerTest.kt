@@ -68,6 +68,13 @@ class SessionControllerTest {
             error?.let { throw it }
             return journalResult
         }
+        var trackResult:DailyResult<WorkoutTrack?> = DailyResult.Ok(null)
+        val trackCalls=mutableListOf<String>()
+        override fun workoutTrack(credential:SessionCredential,session:AppSession,id:String):DailyResult<WorkoutTrack?> {
+            trackCalls.add("${session.account.id}:$id")
+            error?.let { throw it }
+            return trackResult
+        }
         override fun saveJournal(credential:SessionCredential,session:AppSession,day:String,patch:JSONObject,expectedRevision:Long):DailyResult<JournalState> {
             saved.add(Triple(day,patch.toString(),expectedRevision))
             return saveResult
@@ -291,5 +298,46 @@ class SessionControllerTest {
         controller.logout(); advanceUntilIdle()
         assertNull(controller.state.value.daily)
         assertNull(controller.state.value.session)
+    }
+
+    private fun track() = WorkoutTrack(5.0, 2, mapOf("hr" to listOf(120.0, 130.0)),
+        TrackStats(null, null, null, null, null, null, null, null, null, null, null, null), emptyList(), null, emptyList(), 190.0)
+
+    @Test fun `opening a workout loads its track once and closing forgets it`() = runTest {
+        val api=FakeApi(); val store=MemoryStore()
+        val controller=SessionController(api,store,this,StandardTestDispatcher(testScheduler),{0})
+        controller.login("a","synthetic",true); advanceUntilIdle()
+        api.trackResult=DailyResult.Ok(track())
+        controller.loadWorkout("w1")
+        assertEquals(WorkoutTrackState("w1"), controller.state.value.workout)
+        advanceUntilIdle()
+        assertEquals(DailyResult.Ok(track()), controller.state.value.workout?.track)
+        controller.loadWorkout("w1"); advanceUntilIdle()
+        assertEquals(listOf("a:w1"), api.trackCalls)
+        controller.closeWorkout()
+        assertNull(controller.state.value.workout)
+    }
+
+    @Test fun `a track of another workout or account never lands on the open one`() = runTest {
+        val api=FakeApi(); val store=MemoryStore()
+        val controller=SessionController(api,store,this,StandardTestDispatcher(testScheduler),{0})
+        controller.login("a","synthetic",true); advanceUntilIdle()
+        api.trackResult=DailyResult.Ok(track())
+        controller.loadWorkout("w1")
+        controller.loadWorkout("w2"); advanceUntilIdle()
+        assertEquals("w2", controller.state.value.workout?.id)
+        controller.loadWorkout("w3")
+        controller.login("b","synthetic",true); advanceUntilIdle()
+        assertNull(controller.state.value.workout)
+    }
+
+    @Test fun `a revoked session while loading a track signs out`() = runTest {
+        val api=FakeApi(); val store=MemoryStore()
+        val controller=SessionController(api,store,this,StandardTestDispatcher(testScheduler),{0})
+        controller.login("a","synthetic",true); advanceUntilIdle()
+        api.error=ApiFailure(401,"Relácia vypršala. Prihlás sa znova.")
+        controller.loadWorkout("w1"); advanceUntilIdle()
+        assertNull(controller.state.value.session)
+        assertNull(store.value)
     }
 }

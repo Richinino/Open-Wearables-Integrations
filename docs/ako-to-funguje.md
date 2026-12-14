@@ -68,6 +68,17 @@ Pre každý deň podľa slovenského času (polnoc–polnoc, `Europe/Bratislava`
 | **Spánok** | Prekrývajúce sa záznamy z dvoch zdrojov sa zlúčia (vyhráva Health Connect, potom dlhší). Hlavný spánok dňa + zdriemnutia. Minúty v hlbokom, REM, ľahkom spánku a bdení. |
 | **Tréningy** | Rovnaký typ so začiatkom do 2 min = jeden tréning (vyhráva Health Connect). Tep a zóny z minútového tepu počas tréningu. Vzdialenosť zo záznamu Samsung Health v čase začiatku. |
 
+### Priebeh tréningu
+
+Ku každému tréningu si sync stiahne z Open Wearables rýchlosť, kadenciu, nadmorskú výšku, polohu a výkon za čas tréningu a s tepom dňa z toho zostaví **stopu** (`workout_tracks` v `owi.db`, modul `tracks.py`):
+
+- **Grafy:** tep, rýchlosť, kadencia, výška a výkon v priemeroch po 5 s, pri dlhom tréningu po dlhších úsekoch, najviac 720 bodov na sériu. Každý typ ide z jedného zdroja (toho s najviac hodnotami), takže sa nemiešajú kópie Samsungu a Health Connectu.
+- **Vzdialenosť a medzičasy:** z rýchlosti (hodnota platí do ďalšej, dlhšie ticho je pauza; pri automaticky rozpoznanej chôdzi chodí rýchlosť raz za minútu), bez rýchlosti z trasy. Natiahne sa na vzdialenosť z hodiniek, keď sa líšia najviac o tretinu. Medzičasy po 1 km, pri bicykli po 5 km. Stúpanie počíta zmeny výšky aspoň o 1 m.
+- **Trasa:** len tvar, ako metre od juhozápadného rohu, nie GPS súradnice. Open Wearables ukladá polohu na 3 desatinné miesta (asi 100 m), takže surová trasa je „schodovitá“. owi ju zrekonštruuje z momentov, keď sa zaokrúhlená hodnota zmení.
+- Stopa sa sťahuje znova, kým nie je spočítaná aspoň 6 h po konci tréningu; potom je hotová a sync ju už nesťahuje. Staršie tréningy dostanú stopu pri prepočte ich dňa (`owi sync --from …`).
+
+`owi serve` ju vracia na `GET /v1/workouts/<id>?account=…` (tréning so strainom + `track`, alebo `track: null`), web na `GET /api/workouts/<id>` s rovnakou kontrolou relácie ako `/api/data`. Detail je na webe `/treningy/<id>` a v appke v detaile tréningu na karte Aktivita.
+
 ## Čo odhadujeme
 
 Samsung Health tieto hodnoty počíta sám a nikam ich neposiela, takže ich len približujeme. V databáze majú stĺpce s príponou `_est`, na webe znak ≈.

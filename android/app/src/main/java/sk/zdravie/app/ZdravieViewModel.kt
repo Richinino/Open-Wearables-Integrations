@@ -18,4 +18,6 @@ class ZdravieViewModel(application: Application) : AndroidViewModel(application)
     fun loadDaily(day: String) = controller.loadDaily(day)
     fun saveJournal(day: String, entry: JournalEntry) = controller.saveJournal(day, entry)
     fun adoptConflict(day: String) = controller.adoptConflict(day)
+    fun loadWorkout(id: String) = controller.loadWorkout(id)
+    fun closeWorkout() = controller.closeWorkout()
 }

@@ -15,4 +15,4 @@ data class WorkoutSummary(val id: String, val type: String, val start: String, v
 data class AppUiState(val loading: Boolean = false, val session: AppSession? = null,
     val days: List<DaySummary> = emptyList(), val syncedAt: String? = null, val error: String? = null,
     val refreshing: Boolean = false, val hasLoaded: Boolean = false, val dataset: Dataset? = null,
-    val daily: DailyUiState? = null)
+    val daily: DailyUiState? = null, val workout: WorkoutTrackState? = null)

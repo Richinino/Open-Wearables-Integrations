@@ -99,6 +99,8 @@ private class DailyActions(
     val load: (String) -> Unit,
     val save: (String, JournalEntry) -> Unit,
     val adopt: (String) -> Unit,
+    val loadWorkout: (String) -> Unit = {},
+    val closeWorkout: () -> Unit = {},
 )
 
 /**
@@ -117,6 +119,8 @@ fun ZdravieApp(
     onLoadDaily: (String) -> Unit = {},
     onSaveJournal: (String, JournalEntry) -> Unit = { _, _ -> },
     onAdoptConflict: (String) -> Unit = {},
+    onLoadWorkout: (String) -> Unit = {},
+    onCloseWorkout: () -> Unit = {},
     clock: () -> Instant = Instant::now,
 ) {
     val session = state.session
@@ -128,7 +132,7 @@ fun ZdravieApp(
                 LoginScreen(state, onLogin, onRefresh, onOpenWeb)
             } else {
                 SignedInApp(state, session, localTheme, { localTheme = it }, onLogout, onRefresh, onOpenWeb, onCheckForUpdates,
-                    DailyActions(onLoadDaily, onSaveJournal, onAdoptConflict), clock())
+                    DailyActions(onLoadDaily, onSaveJournal, onAdoptConflict, onLoadWorkout, onCloseWorkout), clock())
             }
             overlay()
         }
@@ -324,6 +328,9 @@ private fun SignedInApp(
                 initial = initial,
                 onDate = { selectedDate = it },
                 onAccount = openAccount,
+                workoutTrack = state.workout,
+                onOpenWorkout = daily.loadWorkout,
+                onCloseWorkout = daily.closeWorkout,
             )
             else -> TrendsScreen(
                 dataset = dataset,

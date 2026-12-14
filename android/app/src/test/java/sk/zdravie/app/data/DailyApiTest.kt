@@ -250,4 +250,23 @@ class DailyApiTest {
         failure(401) { api.insights(credential.copy(expiresAt = 0), session, day) }
         assertEquals(4, server.requestCount)
     }
+
+    @Test fun `workout track is read with the session and identity, and quietly missing on 404 or 5xx`() {
+        val track = JSONObject().put("id", "w-1").put("step_s", 5).put("points", 2)
+            .put("series", JSONObject().put("hr", JSONArray(listOf(120, 125)))).put("stats", JSONObject())
+            .put("splits", JSONArray()).put("route", JSONArray())
+        server.enqueue(ok(JSONObject().put("workout", JSONObject().put("id", "w-1")).put("track", track)))
+        val loaded = api.workoutTrack(credential, session, "w-1") as DailyResult.Ok
+        assertEquals(listOf(120.0, 125.0), loaded.value!!.series["hr"])
+        val request = server.takeRequest()
+        assertEquals("/api/workouts/w-1", request.path)
+        assertEquals(credential.cookie, request.getHeader("Cookie"))
+
+        server.enqueue(MockResponse().setResponseCode(404).setBody("<html>not here</html>"))
+        assertEquals(DailyResult.Unsupported, api.workoutTrack(credential, session, "w-1"))
+        server.enqueue(MockResponse().setResponseCode(503))
+        assertEquals(DailyResult.Unavailable, api.workoutTrack(credential, session, "w-1"))
+        assertEquals(DailyResult.Unsupported, api.workoutTrack(credential, session, "../data"))
+        assertEquals(3, server.requestCount)
+    }
 }

@@ -168,6 +168,20 @@ class ZdravieApi(
         daily("journal", credential, session, day, "api/journal/$day",
             JSONObject(patch.toString()).put("expected_revision", expectedRevision), "PATCH", DailyParser::journal)
 
+    override fun workoutTrack(credential: SessionCredential, session: AppSession, id: String): DailyResult<WorkoutTrack?> {
+        sameSession(validCredential(credential), session)
+        if (!WORKOUT_ID.matcher(id).matches()) return DailyResult.Unsupported
+        return try {
+            val result = call("api/workouts/$id", credential, null, session.identity, setOf(200), setOf(404, 501), null)
+            // 404: an older server without the endpoint, or a workout owi no longer has.
+            if (result.status != 200) DailyResult.Unsupported
+            else DailyResult.Ok(try { TrackParser.track(result.json) }
+            catch (_: Exception) { throw ApiFailure(503, "Server neposlal použiteľné dáta. Skús to znova.") })
+        } catch (error: ApiFailure) {
+            if (error.status == 0 || error.status >= 500) DailyResult.Unavailable else throw error
+        }
+    }
+
     private fun <T> daily(family: String, credential: SessionCredential, session: AppSession, day: String, path: String,
         body: JSONObject?, method: String?, parse: (JSONObject) -> T): DailyResult<T> {
         sameSession(validCredential(credential), session)
@@ -192,7 +206,10 @@ class ZdravieApi(
         }
     }
 
-    private companion object { val DAY: Pattern = Pattern.compile("\\d{4}-\\d{2}-\\d{2}") }
+    private companion object {
+        val DAY: Pattern = Pattern.compile("\\d{4}-\\d{2}-\\d{2}")
+        val WORKOUT_ID: Pattern = Pattern.compile("[0-9A-Za-z-]{1,100}")
+    }
 
     private inline fun <T> usable(block: () -> T): T = try { block() }
     catch (error: ApiFailure) { throw error }
