@@ -30,6 +30,7 @@ class FakeClient:
         self._connections = list(connections)
         self._summary = summary or {"by_provider": []}
         self.head_calls: list[tuple[str, str]] = []
+        self.track_calls: list[tuple[datetime, datetime]] = []
         self._samples = list(samples)
         self._workouts = list(workouts)
         self._sleeps = list(sleeps)
@@ -52,6 +53,12 @@ class FakeClient:
         self, user_id: str, types: Sequence[str], start: datetime, end: datetime
     ) -> list[Sample]:
         return [s for s in self._samples if s.type in types and start <= s.timestamp <= end]
+
+    def workout_samples(
+        self, user_id: str, types: Sequence[str], start: datetime, end: datetime
+    ) -> list[Sample]:
+        self.track_calls.append((start, end))
+        return self.timeseries(user_id, types, start, end)
 
     def users(self) -> list[dict[str, Any]]:
         return list(self._ow_users)

@@ -8,7 +8,7 @@ from owi import cli, entries, tuning
 from owi.accounts import AccountError, Accounts, accounts_path
 from owi.calibration import day_weight, load_params, save_params
 from owi.client import OWError
-from owi.models import ACTIVE_ENERGY, STEPS, Params, SourceRef
+from owi.models import ACTIVE_ENERGY, HEART_RATE, SPEED, STEPS, Params, SourceRef
 from owi.store import Store
 from owi.users import user_paths
 from tests.factories import (
@@ -22,6 +22,7 @@ from tests.factories import (
     sleep_score,
     sleep_session,
     utc,
+    workout,
 )
 from tests.fakes import FakeClient
 
@@ -1458,3 +1459,31 @@ def test_without_accounts_db_the_wait_syncs_nothing_and_the_legacy_round_is_unch
     assert sync("2026-10-12") == 0
     assert [days for _, days in calls] == [[DAY]]
     assert not (env / "data" / "users").exists()
+
+
+def test_sync_stores_a_workouts_track_and_fetches_it_again_only_until_it_settles(env, monkeypatch):
+    run_start = utc(2026, 10, 12, 16)
+    run = workout("run", run_start, 10, source=SAMSUNG_WATCH)
+    samples = [
+        sample(run_start + timedelta(seconds=s), kind, value, SAMSUNG_WATCH)
+        for s in range(600)
+        for kind, value in ((HEART_RATE, 150), (SPEED, 3.0))
+    ]
+    client = FakeClient(samples, workouts=[run])
+    use_client(monkeypatch, client)
+    args = ["sync", "--from", "2026-10-12", "--to", "2026-10-12"]
+
+    at(monkeypatch, utc(2026, 10, 12, 17))
+    assert cli.main(args) == 0
+    at(monkeypatch, utc(2026, 10, 12, 23))
+    assert cli.main(args) == 0
+    at(monkeypatch, utc(2026, 10, 13, 1))
+    assert cli.main(args) == 0
+
+    # Fetched right after the run and six hours later; by then the stored one is final.
+    assert client.track_calls == [(run.start, run.end), (run.start, run.end)]
+    with Store(env / "data" / "owi.db") as store:
+        track = store.track("run")
+    assert track.series["hr"][0] == 150.0
+    assert track.stats.distance_m == pytest.approx(1797, abs=1)
+    assert track.splits[0].distance_m == 1000

@@ -13,7 +13,7 @@ from owi.models import DayResult, Params, SleepInterval
 from owi.serve import MAX_BODY_BYTES, MAX_DAYS, Response, make_server, respond
 from owi.store import FitRecord, Store, jsonable
 from tests.factories import make_features, make_scores, utc
-from tests.test_store import make_day, make_workout
+from tests.test_store import make_day, make_track, make_workout
 
 TOKEN = "t" * 40
 WRITE_TOKEN = "w" * 40
@@ -613,3 +613,39 @@ def test_a_day_carries_measured_values_under_the_contract_keys(db_path):
     for key in ("distance_m", "active_kcal", "total_kcal", "resting_hr", "hrv_ms"):
         assert plain[key] is None
         assert plain[f"{key}_source"] is None
+
+
+def test_a_workout_comes_with_its_strain_and_a_null_track_before_a_sync_made_one(db_path):
+    response = get(db_path, "/v1/workouts/w2")
+
+    assert response.status == 200
+    assert response.body["timezone"] == TIMEZONE
+    assert response.body["workout"]["id"] == "w2"
+    assert response.body["workout"]["day"] == "2026-10-02"
+    assert response.body["workout"]["strain"] == 9.5
+    assert response.body["track"] is None
+
+
+def test_a_workout_comes_with_its_track(db_path):
+    with Store(db_path) as store:
+        store.save_tracks(date(2026, 10, 2), [make_track("w2")], {"w2"})
+
+    body = get(db_path, "/v1/workouts/w2").body
+
+    assert body["track"] == jsonable(make_track("w2"))
+    assert body["track"]["series"]["hr"] == [120.0, None, 130.0]
+
+
+def test_an_unknown_workout_is_not_found_and_a_strange_id_is_no_workout(db_path):
+    assert get(db_path, "/v1/workouts/nope").status == 404
+    assert get(db_path, "/v1/workouts/a.b").status == 404
+    assert get(db_path, "/v1/workouts/").status == 404
+
+
+@pytest.mark.parametrize("authorization", [None, "Bearer wrong-token-of-sufficient-length"])
+def test_a_workout_needs_the_read_token(db_path, authorization):
+    assert get(db_path, "/v1/workouts/w2", authorization).status == 401
+
+
+def test_a_workout_is_read_only(db_path):
+    assert get(db_path, "/v1/workouts/w2", method="POST").status == 405

@@ -1,11 +1,11 @@
 import json
 import sqlite3
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
-from owi.models import DayResult, WorkoutResult
+from owi.models import DayResult, TrackSplit, TrackStats, WorkoutResult, WorkoutTrack
 from owi.score_models import Score
 from owi.store import FitRecord, Store, jsonable
 from tests.factories import make_features, make_scores, utc
@@ -510,3 +510,60 @@ def test_a_database_from_before_the_measured_values_reads_them_as_null(tmp_path)
     for result in (old, migrated):
         assert result.steps == 20000
         assert all(getattr(result, column) is None for column in MEASURED_COLUMNS)
+
+
+def make_track(id_: str = "w1") -> WorkoutTrack:
+    return WorkoutTrack(
+        id=id_,
+        step_s=5,
+        points=3,
+        series={"hr": (120.0, None, 130.0), "distance": (10.0, 20.0, 30.0)},
+        stats=TrackStats(distance_m=30.0, moving_s=15.0, speed_avg=2.0),
+        splits=(TrackSplit(distance_m=30.0, duration_s=15.0, hr_avg=125.0),),
+        split_m=1000,
+        route=((0.0, 0.0, 0.0), (10.0, 1.5, 20.0)),
+    )
+
+
+def test_a_track_reads_back_as_saved(store):
+    store.save_day(make_day(workouts=(make_workout("w1"),)))
+    store.save_tracks(DAY, [make_track("w1")], {"w1"})
+
+    assert store.track("w1") == make_track("w1")
+    assert store.track("missing") is None
+    assert store.workout("w1") == make_workout("w1")
+    assert store.workout("missing") is None
+
+
+def test_saving_tracks_drops_those_of_workouts_that_are_gone_and_keeps_the_rest(store):
+    store.save_tracks(DAY, [make_track("w1"), make_track("w2")], {"w1", "w2"})
+
+    store.save_tracks(DAY, [], {"w1"})
+
+    assert store.track("w1") is not None
+    assert store.track("w2") is None
+
+
+def test_a_track_is_settled_once_computed_long_enough_after_the_workout(store):
+    workout = make_workout("w1")  # ends 17:30
+    store.save_day(make_day(workouts=(workout,)))
+    settle = timedelta(hours=6)
+
+    store.save_tracks(DAY, [make_track("w1")], {"w1"}, utc(2026, 10, 12, 18))
+    assert store.settled_tracks(DAY, DAY, settle) == frozenset()
+
+    store.save_tracks(DAY, [make_track("w1")], {"w1"}, utc(2026, 10, 12, 23, 30))
+    assert store.settled_tracks(DAY, DAY, settle) == {"w1"}
+    assert store.settled_tracks(DAY + timedelta(days=1), DAY + timedelta(days=1), settle) == set()
+
+
+def test_a_database_from_before_tracks_has_none(tmp_path):
+    path = tmp_path / "owi.db"
+    with Store(path) as store:
+        store.save_day(make_day(workouts=(make_workout("w1"),)))
+    with sqlite3.connect(path) as db:
+        db.execute("DROP TABLE workout_tracks")
+
+    with Store(path, readonly=True) as store:
+        assert store.track("w1") is None
+        assert store.settled_tracks(DAY, DAY, timedelta(hours=6)) == frozenset()

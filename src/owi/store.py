@@ -13,7 +13,7 @@ from functools import cache
 from pathlib import Path
 from typing import Any, TypeVar, Union, get_args, get_origin, get_type_hints
 
-from owi.models import DayResult, WorkoutResult
+from owi.models import DayResult, WorkoutResult, WorkoutTrack
 from owi.score_models import DayFeatures, DayScores
 
 MAX_PLAUSIBLE_HR = 210.0
@@ -66,6 +66,12 @@ CREATE TABLE IF NOT EXISTS workouts (
     "phone_steps" INTEGER
 );
 CREATE INDEX IF NOT EXISTS workouts_day ON workouts ("day");
+CREATE TABLE IF NOT EXISTS workout_tracks (
+    "id" TEXT PRIMARY KEY,
+    "day" TEXT NOT NULL,
+    "data" TEXT NOT NULL,
+    "computed_at" TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS day_features (
     "day" TEXT PRIMARY KEY,
     "data" TEXT NOT NULL,
@@ -94,6 +100,7 @@ FEATURES_TABLE = "day_features"
 SCORES_TABLE = "day_scores"
 HISTORY_TABLE = "params_history"
 RECOMPUTE_TABLE = "recompute_state"
+TRACKS_TABLE = "workout_tracks"
 # Columns added to existing tables after their first release: (table, column, type).
 _ADDED_COLUMNS = (
     ("workouts", "phone_steps", "INTEGER"),
@@ -301,6 +308,58 @@ class Store:
             for workout in result.workouts:
                 values = {name: _encode(getattr(workout, name)) for name in _WORKOUT_FIELDS}
                 self._db.execute(_insert("workouts", _WORKOUT_FIELDS), values)
+
+    def save_tracks(
+        self,
+        day: date,
+        tracks: list[WorkoutTrack],
+        keep: set[str],
+        computed_at: datetime | None = None,
+    ) -> None:
+        """Store the day's new tracks; drop those of workouts no longer in `keep`."""
+        stamp = (computed_at or datetime.now(UTC)).isoformat()
+        with self.transaction():
+            stored = self._db.execute(
+                f'SELECT "id" FROM {TRACKS_TABLE} WHERE "day" = ?', (day.isoformat(),)
+            )
+            gone = [(row[0],) for row in stored if row[0] not in keep]
+            self._db.executemany(f'DELETE FROM {TRACKS_TABLE} WHERE "id" = ?', gone)
+            for track in tracks:
+                row = {
+                    "id": track.id,
+                    "day": day.isoformat(),
+                    "data": json.dumps(jsonable(track), separators=(",", ":")),
+                    "computed_at": stamp,
+                }
+                self._db.execute(_insert(TRACKS_TABLE, tuple(row)), row)
+
+    def settled_tracks(self, first: date, last: date, settle: timedelta) -> frozenset[str]:
+        """Workouts of the days whose track was computed at least `settle` after they ended:
+        by then the watch has sent everything."""
+        if not self._has_table(TRACKS_TABLE):
+            return frozenset()
+        rows = self._db.execute(
+            f'SELECT t."id", t."computed_at", w."end" FROM {TRACKS_TABLE} t'
+            ' JOIN workouts w ON w."id" = t."id" WHERE t."day" >= ? AND t."day" <= ?',
+            (first.isoformat(), last.isoformat()),
+        )
+        return frozenset(
+            row[0]
+            for row in rows
+            if datetime.fromisoformat(row[1]) >= datetime.fromisoformat(row[2]) + settle
+        )
+
+    def track(self, workout_id: str) -> WorkoutTrack | None:
+        if not self._has_table(TRACKS_TABLE):
+            return None
+        row = self._db.execute(
+            f'SELECT "data" FROM {TRACKS_TABLE} WHERE "id" = ?', (workout_id,)
+        ).fetchone()
+        return None if row is None else _from_json(WorkoutTrack, json.loads(row[0]))
+
+    def workout(self, workout_id: str) -> WorkoutResult | None:
+        row = self._db.execute('SELECT * FROM workouts WHERE "id" = ?', (workout_id,)).fetchone()
+        return None if row is None else self._workout(row)
 
     def get_day(self, day: date) -> DayResult | None:
         return next(iter(self.days(day, day)), None)

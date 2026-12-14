@@ -47,6 +47,7 @@ from owi.pipeline import (
     DAY_TYPES,
     compute,
     day_features,
+    day_tracks,
     fetch_day,
     has_data,
     load_profile_samples,
@@ -59,6 +60,8 @@ from owi.store import MAX_PLAUSIBLE_HR, Store
 DEFAULT_SYNC_DAYS = 3
 SYNC_BATCH_DAYS = 14
 ARRIVING_DAYS = 7
+# A workout's track is fetched again until it was computed this long after the workout.
+TRACK_SETTLE = timedelta(hours=6)
 SOURCES_EVERY = timedelta(hours=24)
 # A new account is looked for in short steps while `owi sync --loop` waits.
 NEW_ACCOUNT_STEP_S = 15
@@ -135,11 +138,12 @@ def _fetch(
     profile_samples = load_profile_samples(client, user_id, last_end)
     defaults = Profile(settings.weight_kg, settings.vo2max, settings.basal_kcal)
 
+    settled = store.settled_tracks(min(days), max(days), TRACK_SETTLE)
     inputs: dict[date, DayInputs] = {}
     for day in sorted(days):
         _, end = day_window(day, tz)
         profile = profile_for(profile_samples, end, defaults)
-        inputs[day] = fetch_day(client, user_id, day, tz, profile, now)
+        inputs[day] = fetch_day(client, user_id, day, tz, profile, now, settled)
 
     max_hr = _max_hr(settings, fitted_max_hr, store, inputs)
     return {
@@ -206,6 +210,9 @@ def _sync_batch(
                     continue
                 result = compute(item, params, settings.timezone)
                 store.save_day(result)
+                store.save_tracks(
+                    day, day_tracks(item, result), {w.id for w in result.workouts}, now
+                )
                 store.save_features(
                     day_features(store, item, result, _person(settings, item.profile, day))
                 )

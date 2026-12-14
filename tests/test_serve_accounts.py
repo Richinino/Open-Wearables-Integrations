@@ -11,7 +11,7 @@ from owi.serve import MAX_BODY_BYTES, Response, make_server, respond
 from owi.store import Store
 from owi.users import user_paths
 from tests.factories import utc
-from tests.test_store import make_day
+from tests.test_store import make_day, make_workout
 
 TOKEN = "t" * 40
 WRITE_TOKEN = "w" * 40
@@ -1131,3 +1131,19 @@ def test_pairing_api_exposes_revoked_session_version_for_replacement_directory(
     assert fresh.body["id"] == account.id  # identity IDs alone cannot catch the change
     days = call(data, "GET", f"/v1/days?account={account.id}", authorization=READ_AUTH)
     assert days.status == 200 and days.body["days"][0]["steps"] == 2001
+
+
+def test_a_workout_is_read_from_the_accounts_own_data(data):
+    first = make_user(data, ow_user_id="ow-a")
+    second = make_user(data, email="bob@example.test", first="Bob", ow_user_id="ow-b")
+    with Store(user_paths(data, "ow-a").db_path) as db:
+        db.save_day(make_day(date(2026, 10, 1), workouts=(make_workout("wa", date(2026, 10, 1)),)))
+    save_days(data, "ow-b", 100)
+
+    own = call(data, "GET", f"/v1/workouts/wa?account={first.id}", authorization=READ_AUTH)
+    other = call(data, "GET", f"/v1/workouts/wa?account={second.id}", authorization=READ_AUTH)
+    missing = call(data, "GET", "/v1/workouts/wa", authorization=READ_AUTH)
+
+    assert own.status == 200 and own.body["workout"]["id"] == "wa"
+    assert other.status == 404
+    assert missing.status == 400

@@ -37,7 +37,7 @@ from owi.calibration import load_params
 from owi.days import today
 from owi.entries import Entry
 from owi.http_server import ApiServer
-from owi.models import DayResult, Params
+from owi.models import DayResult, Params, WorkoutResult
 from owi.score_models import DayFeatures, DayScores
 from owi.store import Store, jsonable
 
@@ -51,6 +51,7 @@ FUNNEL_LOG = "funnel-watchdog.log"
 MAX_EVENT_CHARS = 300
 MAX_CLIENT_IP_CHARS = 64
 _ENTRY_PATH = re.compile(r"/v1/entries/([^/]+)")
+_WORKOUT_PATH = re.compile(r"/v1/workouts/([0-9A-Za-z-]{1,100})")
 _DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 # Open Wearables user ids name folders in data/users and data/zapisy: no dots, no slashes.
 _FOLDER_ID = users.FOLDER_ID
@@ -111,6 +112,13 @@ def _iso(value: Any) -> Any:
     return value.isoformat() if isinstance(value, date) else value  # datetime is a date too
 
 
+def _workout_json(workout: WorkoutResult, strain: dict[str, float]) -> dict[str, Any]:
+    return {
+        **{name: _iso(value) for name, value in asdict(workout).items()},
+        "strain": strain.get(workout.id),
+    }
+
+
 def _day(
     result: DayResult,
     features: DayFeatures | None,
@@ -122,13 +130,7 @@ def _day(
     strain = features.workout_strain if features else {}
     day = {name: _iso(value) for name, value in asdict(result).items() if name != "workouts"}
     day["resting_hr"] = day.pop("resting_hr_measured")
-    day["workouts"] = [
-        {
-            **{name: _iso(value) for name, value in asdict(workout).items()},
-            "strain": strain.get(workout.id),
-        }
-        for workout in result.workouts
-    ]
+    day["workouts"] = [_workout_json(workout, strain) for workout in result.workouts]
     day["sleep_timeline"] = jsonable(features.sleep_intervals) if features else []
     day["scores"] = jsonable(scores)
     day["samsung"] = entries.as_json(entry) if entry else None
@@ -215,6 +217,28 @@ def _days(
                 last_fit if training_consent else None,
                 _params(params_path) if training_consent else Params(),
             ),
+        },
+    )
+
+
+def _workout(workout_id: str, db_path: Path, timezone: str) -> Response:
+    """One stored workout with its strain and track; the track is null until a sync made it."""
+    try:
+        with Store(db_path, readonly=True) as store, store.transaction():
+            found = store.workout(workout_id)
+            if found is None:
+                return _error(404, "not found")
+            features = store.get_features(found.day)
+            track = store.track(workout_id)
+    except sqlite3.OperationalError:
+        return _error(503, "no data yet")
+    strain = features.workout_strain if features else {}
+    return Response(
+        200,
+        {
+            "timezone": timezone,
+            "workout": _workout_json(found, strain),
+            "track": jsonable(track) if track else None,
         },
     )
 
@@ -836,6 +860,14 @@ def respond(
         except (sqlite3.Error, OSError):
             return _error(503, "data are unavailable")
         return Response(200, {"status": "ok"})
+    workout = _WORKOUT_PATH.fullmatch(url.path)
+    if workout:
+        if not _authorized(authorization, token):
+            return _error(401, "unauthorized")
+        paths = _data_paths(query, accounts_path, data_dir, legacy)
+        if isinstance(paths, Response):
+            return paths
+        return _workout(workout.group(1), paths.db_path, timezone)
     if url.path != "/v1/days":
         return _error(404, "not found")
     if not _authorized(authorization, token):

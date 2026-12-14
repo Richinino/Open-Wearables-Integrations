@@ -11,6 +11,8 @@ import httpx
 from owi.models import HealthScore, Sample, SleepInterval, SleepSession, SourceRef, Workout
 
 PAGE_LIMIT = 100
+# A workout's per-second samples come in the largest pages Open Wearables allows.
+TRACK_PAGE_LIMIT = 1000
 # Open Wearables 0.9.0 renamed the series; older servers still send the old name.
 _TYPE_ALIASES = {"energy": "active_energy"}
 # Open Wearables stage names (SleepStageType), plus out_of_bed in case a provider sends it.
@@ -136,10 +138,12 @@ class OWClient:
             raise OWError(f"Open Wearables API request failed for {path}: {exc}", status) from exc
         return _json(response, path)
 
-    def _pages(self, path: str, params: list[tuple[str, str]]) -> Iterator[dict[str, Any]]:
+    def _pages(
+        self, path: str, params: list[tuple[str, str]], limit: int = PAGE_LIMIT
+    ) -> Iterator[dict[str, Any]]:
         cursor: str | None = None
         while True:
-            query = [*params, ("limit", str(PAGE_LIMIT))]
+            query = [*params, ("limit", str(limit))]
             if cursor:
                 query.append(("cursor", cursor))
             body = self._get(path, query)
@@ -222,6 +226,14 @@ class OWClient:
     ) -> list[Sample]:
         params = self._timeseries_params(types, start, end)
         return [self._sample(item) for item in self._pages(f"/users/{user_id}/timeseries", params)]
+
+    def workout_samples(
+        self, user_id: str, types: Sequence[str], start: datetime, end: datetime
+    ) -> list[Sample]:
+        """Like timeseries, in larger pages: inside a workout the readings come every second."""
+        params = self._timeseries_params(types, start, end)
+        pages = self._pages(f"/users/{user_id}/timeseries", params, TRACK_PAGE_LIMIT)
+        return [self._sample(item) for item in pages]
 
     def sample_head(
         self, user_id: str, type_: str, provider: str, start: datetime, end: datetime

@@ -21,6 +21,12 @@ RESTING_HR = "resting_heart_rate"
 HRV_RMSSD = "heart_rate_variability_rmssd"
 HRV_SDNN = "heart_rate_variability_sdnn"
 BODY_FAT = "body_fat_percentage"
+SPEED = "speed"
+CADENCE = "cadence"
+ELEVATION = "elevation"
+LATITUDE = "latitude"
+LONGITUDE = "longitude"
+POWER = "power"
 SLEEP_CATEGORY = "sleep"
 ENERGY_CATEGORY = "energy"
 
@@ -175,6 +181,10 @@ class DayInputs:
     samsung_sleep_scores: tuple[HealthScore, ...] = ()
     # Samsung's Energy Scores assigned to the day (energy_scores.scores_of_day).
     samsung_energy_scores: tuple[HealthScore, ...] = ()
+    # Speed, cadence, elevation, position and power inside the workouts in `tracked`.
+    track_samples: tuple[Sample, ...] = ()
+    # Workouts whose track was fetched this time; the others keep the stored one.
+    tracked: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -195,6 +205,55 @@ class WorkoutResult:
     distance_m: float | None
     kcal_est: float | None
     phone_steps: int | None = None  # the phone pedometer's steps inside the workout
+
+
+@dataclass(frozen=True)
+class TrackSplit:
+    """One kilometre (five for cycling) of a workout; the last one may be shorter."""
+
+    distance_m: float
+    duration_s: float
+    hr_avg: float | None = None
+    cadence_avg: float | None = None
+    elevation_gain_m: float | None = None
+    elevation_loss_m: float | None = None
+
+
+@dataclass(frozen=True)
+class TrackStats:
+    distance_m: float | None = None
+    moving_s: float | None = None
+    speed_avg: float | None = None  # m/s over the moving time
+    speed_max: float | None = None  # m/s, the fastest bucket
+    cadence_avg: float | None = None
+    cadence_max: float | None = None
+    elevation_gain_m: float | None = None
+    elevation_loss_m: float | None = None
+    elevation_min: float | None = None
+    elevation_max: float | None = None
+    power_avg: float | None = None
+    power_max: float | None = None
+
+
+@dataclass(frozen=True)
+class WorkoutTrack:
+    """A workout's course: series in buckets of `step_s` seconds from its start, splits and
+    the route's shape.
+
+    `series` maps hr, speed (m/s), cadence, elevation (m), power (W) and distance (cumulative
+    m) to `points` values each, None where a bucket has none; a series without any value is
+    left out. `route` holds (offset s, east m, north m) from the route's south-west corner,
+    so the shape is kept and the place is not.
+    """
+
+    id: str
+    step_s: int
+    points: int
+    series: dict[str, tuple[float | None, ...]]
+    stats: TrackStats
+    splits: tuple[TrackSplit, ...] = ()
+    split_m: int | None = None
+    route: tuple[tuple[float, ...], ...] = ()
 
 
 @dataclass(frozen=True)

@@ -9,7 +9,7 @@ from statistics import fmean
 from typing import Protocol
 from zoneinfo import ZoneInfo
 
-from owi import energy_scores, estimates, features, heart, measured, sleep, steps, workouts
+from owi import energy_scores, estimates, features, heart, measured, sleep, steps, tracks, workouts
 from owi.client import OWError
 from owi.days import day_window, elapsed_fraction, today
 from owi.models import (
@@ -34,6 +34,7 @@ from owi.models import (
     Sample,
     SleepSession,
     Workout,
+    WorkoutTrack,
 )
 from owi.score_models import DayFeatures, Person
 from owi.store import Store
@@ -58,6 +59,10 @@ UNSUPPORTED_CATEGORY_STATUSES = frozenset({400, 404, 422})
 
 class Client(Protocol):
     def timeseries(
+        self, user_id: str, types: Sequence[str], start: datetime, end: datetime
+    ) -> list[Sample]: ...
+
+    def workout_samples(
         self, user_id: str, types: Sequence[str], start: datetime, end: datetime
     ) -> list[Sample]: ...
 
@@ -133,8 +138,15 @@ def energy_scores_of_day(
 
 
 def fetch_day(
-    client: Client, user_id: str, day: date, tz: ZoneInfo, profile: Profile, now: datetime
+    client: Client,
+    user_id: str,
+    day: date,
+    tz: ZoneInfo,
+    profile: Profile,
+    now: datetime,
+    settled_tracks: frozenset[str] = frozenset(),
 ) -> DayInputs:
+    """`settled_tracks` are workouts whose stored track is final; theirs are not fetched."""
     start, end = day_window(day, tz)
     found_sleeps = client.sleeps(user_id, start - SLEEP_LOOKBACK, end)
     sleeps = tuple(s for s in found_sleeps if start <= s.end < end)
@@ -145,12 +157,19 @@ def fetch_day(
     scores = client.health_scores(
         user_id, SLEEP_CATEGORY, SAMSUNG_PROVIDER, day - SCORE_LOOKAROUND, day + SCORE_LOOKAROUND
     )
+    kept = tuple(workouts.dedupe(w for w in found_workouts if start <= w.start < end))
+    tracked = [w for w in kept if w.id not in settled_tracks]
+    track_samples = [
+        item
+        for w in tracked
+        for item in client.workout_samples(user_id, tracks.TRACK_TYPES, w.start, w.end)
+    ]
     return DayInputs(
         day=day,
         start=start,
         end=end,
         samples=tuple(s for s in samples if start <= s.timestamp < end),
-        workouts=tuple(workouts.dedupe(w for w in found_workouts if start <= w.start < end)),
+        workouts=kept,
         sleeps=sleeps,
         profile=profile,
         complete=day < today(tz, now),
@@ -163,7 +182,20 @@ def fetch_day(
         tonight_sleeps=tuple(s for s in found_sleeps if start <= s.start < end <= s.end),
         samsung_sleep_scores=night_scores(scores, found_sleeps, start, end),
         samsung_energy_scores=energy_scores_of_day(client, user_id, day, tz),
+        track_samples=tuple(track_samples),
+        tracked=frozenset(w.id for w in tracked),
     )
+
+
+def day_tracks(inputs: DayInputs, result: DayResult) -> list[WorkoutTrack]:
+    """Tracks of the workouts fetched this time, with the distance each one reported."""
+    distances = {w.id: w.distance_m for w in result.workouts}
+    samples = (*inputs.samples, *inputs.track_samples)
+    return [
+        tracks.build(w, samples, distances.get(w.id))
+        for w in inputs.workouts
+        if w.id in inputs.tracked
+    ]
 
 
 def has_data(inputs: DayInputs) -> bool:
