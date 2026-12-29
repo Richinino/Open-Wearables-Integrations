@@ -34,6 +34,18 @@ def version(run_number: int, properties: Path = ROOT / "android/version.properti
     return {"versionCode": code, "versionName": name, "tag": f"android-v{name}"}
 
 
+def release_channel(properties: Path = ROOT / "android/version.properties") -> str:
+    """Never infer permission to publish from a missing or ambiguous setting."""
+    channels = [
+        line.strip().split("=", 1)[1]
+        for line in properties.read_text().splitlines()
+        if line.strip().startswith("releaseChannel=")
+    ]
+    if channels not in (["draft"], ["stable"]):
+        raise ValueError("Set releaseChannel explicitly to draft or stable")
+    return channels[0]
+
+
 def repository(value: str) -> str:
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", value):
         raise ValueError("Expected GitHub owner/repository")
@@ -125,7 +137,9 @@ class Github:
                 return None
             raise RuntimeError(f"GitHub release request failed (HTTP {error.code})") from None
 
-    def publish(self, output: Path, commit: str):
+    def publish(self, output: Path, commit: str, *, channel: str):
+        if channel not in ("draft", "stable"):
+            raise ValueError("Unknown Android release channel")
         manifest = json.loads((output / "android-update.json").read_text())
         tag = f"android-v{manifest['versionName']}"
         if not re.fullmatch(r"[0-9a-f]{40}", commit):
@@ -182,6 +196,9 @@ class Github:
                 if file.suffix == ".apk"
                 else "application/octet-stream",
             )
+        if channel == "draft":
+            print(f"Verified files uploaded to private draft {release_id}")
+            return
         done = self.request(
             "PATCH", f"releases/{release_id}", {"draft": False, "make_latest": "true"}
         )
@@ -224,7 +241,9 @@ def main():
             f"sha256={result['sha256']}"
         )
     else:
-        Github(args.repository, os.environ.get("GH_TOKEN", "")).publish(args.output, args.commit)
+        Github(args.repository, os.environ.get("GH_TOKEN", "")).publish(
+            args.output, args.commit, channel=release_channel()
+        )
 
 
 if __name__ == "__main__":

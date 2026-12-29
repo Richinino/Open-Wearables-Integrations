@@ -90,6 +90,24 @@ class AndroidReleaseTests(unittest.TestCase):
         (self.root / "SHA256SUMS.txt").write_text("test")
         return "a" * 40
 
+    def test_private_draft_stops_after_upload_and_requires_explicit_channel(self):
+        props = self.root / "version.properties"
+        for text in ("", "releaseChannel=test", "releaseChannel=stable\nreleaseChannel=draft"):
+            props.write_text(text)
+            with self.assertRaises(ValueError):
+                release.release_channel(props)
+        for channel in ("draft", "stable"):
+            props.write_text(f"releaseChannel={channel}\n")
+            self.assertEqual(release.release_channel(props), channel)
+        commit = self.fixture()
+        github = release.Github("owner/repo", "synthetic")
+        responses = [None, [], {"id": 42, "assets": []}, {}, {}, {}]
+        with patch.object(github, "request", side_effect=responses) as request:
+            github.publish(self.root, commit, channel="draft")
+        methods = [call.args[0] for call in request.call_args_list]
+        self.assertEqual(methods, ["GET", "GET", "POST", "POST", "POST", "POST"])
+        self.assertTrue(request.call_args_list[2].args[2]["draft"])
+
     def test_published_release_is_never_overwritten(self):
         commit = self.fixture()
         github = release.Github("owner/repo", "synthetic")
@@ -101,7 +119,7 @@ class AndroidReleaseTests(unittest.TestCase):
                 "html_url": "https://github.com/owner/repo/releases/tag/android-v0.1.1",
             },
         ) as request:
-            github.publish(self.root, commit)
+            github.publish(self.root, commit, channel="stable")
         self.assertEqual(request.call_count, 1)
         self.assertEqual(request.call_args.args[0], "GET")
 
@@ -116,7 +134,7 @@ class AndroidReleaseTests(unittest.TestCase):
                 [{"draft": False, "prerelease": False, "tag_name": "android-v0.1.2"}],
             ],
         ) as request:
-            github.publish(self.root, commit)
+            github.publish(self.root, commit, channel="stable")
         self.assertTrue(all(call.args[0] == "GET" for call in request.call_args_list))
 
     def test_failed_asset_upload_leaves_release_draft(self):
@@ -125,7 +143,7 @@ class AndroidReleaseTests(unittest.TestCase):
         responses = [None, [], {"id": 42, "assets": []}, {}, RuntimeError("upload failed")]
         with patch.object(github, "request", side_effect=responses) as request:
             with self.assertRaises(RuntimeError):
-                github.publish(self.root, commit)
+                github.publish(self.root, commit, channel="stable")
         self.assertNotIn("PATCH", [call.args[0] for call in request.call_args_list])
         self.assertTrue(request.call_args_list[2].args[2]["draft"])
 
@@ -145,7 +163,7 @@ class AndroidReleaseTests(unittest.TestCase):
                 {"html_url": "https://github.com/owner/repo/releases/tag/android-v0.1.1"},
             ],
         ) as request:
-            github.publish(self.root, commit)
+            github.publish(self.root, commit, channel="stable")
         methods = [call.args[0] for call in request.call_args_list]
         self.assertEqual(methods, ["GET", "GET", "POST", "POST", "POST", "POST", "PATCH"])
         self.assertEqual(request.call_args.args[2], {"draft": False, "make_latest": "true"})

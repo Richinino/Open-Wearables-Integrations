@@ -20,12 +20,19 @@ Unavailable GitHub/network access never blocks sign-in or health-data loading. U
 
 The repository has a separate [Android release workflow](../../.github/workflows/android-release.yml). A push changing Android application sources/build configuration on the configured production branch starts it. Documentation-only changes do not create an APK. `workflow_dispatch` can also start a release from that branch.
 
+Set `releaseChannel` in `android/version.properties` before pushing Android changes.
+With `draft`, the signed APK and metadata remain in an unpublished draft for repository
+maintainers only. Download the APK from the draft while signed in to GitHub and install
+it over the current app. The in-app updater continues to see the last public version.
+For a public release, set `releaseChannel=stable` and push to create a fresh, higher version.
+Missing or ambiguous settings stop publication.
+
 The workflow:
 
 1. Calculates a version from [version.properties](../../android/version.properties) and the release workflow's `GITHUB_RUN_NUMBER`.
 2. Runs release-tool regressions, Android unit tests and Android lint, and builds a signed **release** APK.
 3. Checks its actual package/version with `aapt`, verifies its signature with `apksigner`, and compares the signer with [the configured certificate](../../android/release-certificate.sha256).
-4. Creates a **draft** release, uploads all three assets, then publishes it as the latest stable release. An upload failure leaves a draft, so phones cannot discover a partially uploaded release.
+4. Creates a **draft** release, uploads all three assets, then, only for `stable`, publishes it as the latest stable release. An upload failure leaves a draft, so phones cannot discover a partially uploaded release.
 
 The initial base is version code `2`, version name `0.1.1`. Run 1 produces `0.1.1` / code 2; run 2 produces `0.1.2` / code 3. Failed runs can leave gaps. A retry of the same run uses the same version. Published versions are never overwritten, and a stale workflow cannot replace a newer Android release. Normal app updates require no manual version edit. When planning a new minor/major series, keep both the version name and version code increasing; do not reset the workflow's numbering or lower the base code.
 
