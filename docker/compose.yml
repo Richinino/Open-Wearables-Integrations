@@ -44,8 +44,10 @@ services:
 
   # HTTP API for the web. It gets the results, its two tokens and nothing else: no Open
   # Wearables key and no access to that stack's network. It reads the results and writes
-  # only the accounts (data/accounts) and the Samsung Health entries (data/zapisy); both
-  # folders are created by owi sync and owi serve.
+  # only the accounts (data/accounts) and the Samsung Health entries (data/zapisy). The family
+  # league (data/league) is only read for now; joining it from the web will write there. The
+  # folders are created by owi sync; one that is missing when `api` starts is created by Docker
+  # as root, and then owi (user 10001) cannot write to it.
   api:
     <<: *runtime
     image: owi:${OWI_IMAGE_TAG:-local}
@@ -61,6 +63,7 @@ services:
       - ../data:/data:ro
       - ../data/accounts:/data/accounts
       - ../data/zapisy:/data/zapisy
+      - ../data/league:/data/league
     ports:
       # Local only; a reverse proxy (Tailscale Funnel) publishes it over HTTPS.
       - "127.0.0.1:${OWI_SERVE_PORT:-8787}:8787"

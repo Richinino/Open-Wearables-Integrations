@@ -117,12 +117,21 @@ Web ich dostane cez `owi serve` ako `scores` pri každom dni, k tomu `sleep_time
 
 **Dni bez dát:** deň s menej ako 1 000 minútami tepu (hodinky neboli nosené alebo sa tep neprenášal) sa nerátá do základov ani do stavu záťaže a ukončený taký deň nemá strain ani Activity. Chýbajúca hodnota je vždy `null` s poznámkou, nikdy nula.
 
+## Liga
+
+Rodinná týždenná súťaž; pravidlá a dôvody sú v [`superpowers/specs/2026-12-29-liga-design.md`](superpowers/specs/2026-12-29-liga-design.md). Po každom behu `owi sync` prejde modul `league.py` uložené dni všetkých hráčov, v pondelok o 12:00 uzavrie minulý týždeň (neskorší prepočet ho už nezmení), posunie koruny a uloží hotovú tabuľku do `data/league/league.db`. Samotné pravidlá sú čisté funkcie v `league_rules.py`. Chyba Ligy sa len vypíše (`chyba: liga: …`), synchronizáciu nezastaví.
+
+- **Režim** `owi league mode off|preview|on`, predvolene `off`. V `preview` hrajú všetci spárovaní aktívni ľudia, Ligu vidí len aktívny admin a prvý beh dopočíta štyri uzavreté týždne dozadu. V `on` zatiaľ nikto nehrá ani nič nevidí, lebo zapojenie zo strany ľudí ešte neexistuje.
+- `owi league reset --yes` zmaže týždne, koruny, rodinný cieľ a hráčov, režim ostane. `owi league show --account <id účtu>` vypíše presne to, čo dostane web.
+- `owi serve` ju vracia na `GET /v1/league/<id účtu>` so zapisovacím tokenom; komu nepatrí, dostane 404 `league_off`. V odpovedi sú len krátke id hráčov (`p1`), krstné mená a hodnoty, ktoré ostatní smú vidieť.
+- Priečinok `data/league` musí pred prvým štartom `api` existovať a patriť používateľovi kontajnera (10001). Ak chýba, vytvorí ho Docker ako root a `owi` doň nezapíše.
+
 ## Kde čo beží
 
 | Čo | Kde |
 |---|---|
 | Open Wearables (API, databáza, admin portál) | Docker na notebooku, `localhost:8000` a `:3000` |
-| owi (prepočet a dolaďovanie) a owi serve (API pre web) | Docker, kontajnery `owi-owi-1` a `owi-api-1`, API na `127.0.0.1:8787`; `api` má `data/` len na čítanie a navyše `data/zapisy/` na zápis |
+| owi (prepočet a dolaďovanie) a owi serve (API pre web) | Docker, kontajnery `owi-owi-1` a `owi-api-1`, API na `127.0.0.1:8787`; `api` má `data/` len na čítanie a navyše `data/accounts/`, `data/zapisy/` a `data/league/` na zápis |
 | Verejná adresa | Tailscale Funnel: `/` pre telefón, `/owi` pre web |
 | Web | priečinok `web/`, nasadený na Vercel (projekt `zdravie`, root `web`, nasadí sa po každom pushi do vetvy); lokálne `npm run dev -- -p 3100` |
 

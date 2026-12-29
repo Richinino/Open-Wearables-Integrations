@@ -4,8 +4,8 @@ Reading the days takes OWI_SERVE_TOKEN. Everything that writes (a day's entry fr
 Health, the accounts and the admin panel) takes its own OWI_WRITE_TOKEN; neither token does
 the other's job. Only the web's server holds the write token: it vouches for the logged-in
 account whose id is in the path, and for the admin it names in X-Owi-Acting, whom owi still
-checks to be an active admin. The results databases are only read; entries go to their own
-store (entries.py), accounts to theirs (accounts.py).
+checks to be an active admin. The results databases and the family league (league.py) are only
+read; entries go to their own store (entries.py), accounts to theirs (accounts.py).
 
 With accounts, the days and entries are those of the account named by `?account=`; without
 an accounts store the single-user layout of before answers as it always did.
@@ -30,7 +30,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 from zoneinfo import ZoneInfo
 
-from owi import entries, security, tuning, users
+from owi import entries, league, security, tuning, users
 from owi.accounts import DEFAULT_SETTINGS, Account, AccountError, Accounts, InboxItem
 from owi.accounts import accounts_path as default_accounts_path
 from owi.calibration import load_params
@@ -649,6 +649,18 @@ def _admin_set_system(call: _Call) -> Response:
     return _admin_system(call)
 
 
+def _league(call: _Call, account_id: str) -> Response:
+    account = _require(call.accounts, account_id)
+    if account.status == "suspended":
+        raise AccountError("suspended")
+    found = call.accounts.all()
+    try:
+        body = league.view(call.data_dir, account, found, call.timezone, call.now)
+    except sqlite3.Error:
+        return _error(503, "league is unavailable")
+    return _error(404, "league_off") if body is None else Response(200, body)
+
+
 @dataclass(frozen=True)
 class _Route:
     pattern: re.Pattern[str]
@@ -666,6 +678,7 @@ _ROUTES = (
     ),
     _Route(re.compile(r"/v1/accounts/([^/]+)/password"), {"POST": _change_password}),
     _Route(re.compile(r"/v1/accounts/([^/]+)/logout-all"), {"POST": _logout_all}),
+    _Route(re.compile(r"/v1/league/([^/]+)"), {"GET": _league}),
     _Route(re.compile(r"/v1/password-reset/request"), {"POST": _reset_request}),
     _Route(re.compile(r"/v1/password-reset/confirm"), {"POST": _reset_confirm}),
     _Route(re.compile(r"/v1/admin/accounts"), {"GET": _admin_accounts}, admin=True),
