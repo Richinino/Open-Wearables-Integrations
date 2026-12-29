@@ -29,6 +29,16 @@ describe("api/status", () => {
   });
 });
 
+describe("api/status caching", () => {
+  it("lets the CDN keep only a good answer, so two failed checks are two real ones", async () => {
+    vi.stubEnv("OWI_API_URL", "https://owi.example/owi");
+    vi.stubGlobal("fetch", async () => Response.json({ status: "ok" }));
+    expect((await GET()).headers.get("CDN-Cache-Control")).toBe("max-age=4");
+    vi.stubGlobal("fetch", async () => { throw new DOMException("slow", "TimeoutError"); });
+    expect((await GET()).headers.get("CDN-Cache-Control")).toBe("no-store");
+  });
+});
+
 describe("server state", () => {
   it("needs two failed checks in a row, then waits for one good one", () => {
     const once = nextServerState(SERVER_UP, false);
