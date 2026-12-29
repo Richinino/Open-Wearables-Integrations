@@ -1,9 +1,9 @@
-Workouts in detail:
+Family league (shown only to accounts that have it):
 
-- Open a workout on the Activity tab to see its course: heart rate over time with the zones, pace (on foot) or speed, elevation and cadence.
-- Tap or drag along any chart to read the value at that moment; all charts and the route follow the same point.
-- The route's shape without a map (only its form leaves the server, never your location), with start, finish and a scale.
-- Splits per kilometre (5 km on a bike) with pace, average heart rate and climb, the fastest one marked.
-- Summary tiles: distance, average pace and the fastest, heart rate, calories, climb, cadence, moving time and strain.
+- A new Liga tab: last night as a sky where everybody's own sleep goal is the horizon, with place, hours and score.
+- The week by points from six disciplines: sleep length, regularity and score count double, then steps, active minutes and sport. Tap a discipline to see its own table and what is missing to the next place.
+- Crowns next to the names move every day to whoever leads, and the board shows once what changed since yesterday.
+- A shared goal for the family, most steps, past weeks and the rules.
+- A small Liga tile on the Today tab.
 
-Older workouts get their course once the server recomputes their day.
+Nothing changes for accounts without the league.

@@ -4,6 +4,7 @@ import sk.zdravie.app.ui.theme.LocalZTokens
 import sk.zdravie.app.ui.theme.ZType
 import sk.zdravie.app.ui.components.Segmented
 import androidx.compose.ui.draw.clip
+import sk.zdravie.app.ui.screens.league.LeagueScreen
 import sk.zdravie.app.ui.screens.SleepScreen
 import sk.zdravie.app.ui.screens.ActivityScreen
 import sk.zdravie.app.ui.screens.TrendsScreen
@@ -246,7 +247,9 @@ private fun SignedInApp(
     now: Instant,
 ) {
     // All of this sits inside the identity key of ZdravieApp, so a new account starts from scratch.
-    var tab by remember { mutableStateOf(AppTab.TODAY) }
+    var picked by remember { mutableStateOf(AppTab.TODAY) }
+    // The league can end while its tab is open.
+    val tab = if (picked == AppTab.LEAGUE && state.league == null) AppTab.TODAY else picked
     var showAccount by remember { mutableStateOf(false) }
     var selectedDate by remember { mutableStateOf<String?>(null) }
     var modeChoice by remember { mutableStateOf<ModeChoice?>(null) }
@@ -268,11 +271,12 @@ private fun SignedInApp(
     AppShell(
         tab = tab,
         showNav = !showAccount && !waiting,
-        onTab = { picked ->
+        onTab = { next ->
             // Tapping Dnes again goes back to the automatic day.
-            if (picked == AppTab.TODAY && tab == AppTab.TODAY) selectedDate = null
-            tab = picked
+            if (next == AppTab.TODAY && tab == AppTab.TODAY) selectedDate = null
+            picked = next
         },
+        tabs = AppTab.shown(league = state.league != null),
     ) {
         when {
             showAccount -> Column(Modifier.fillMaxSize()) {
@@ -285,6 +289,13 @@ private fun SignedInApp(
                 WaitingScreen(state, session, onRefresh, onOpenWeb)
                 AccountCircle(initial, openAccount, Modifier.align(Alignment.TopEnd).padding(top = 16.dp, end = 12.dp))
             }
+            tab == AppTab.LEAGUE && state.league != null -> LeagueScreen(
+                league = state.league,
+                initial = initial,
+                onAccount = openAccount,
+                onRefresh = onRefresh,
+                refreshing = state.refreshing,
+            )
             dataset == null || date == null -> Column(Modifier.widthIn(max = 840.dp).fillMaxSize()) {
                 ScreenHeader(null, tab.title, initial, openAccount, Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp))
                 Box(Modifier.weight(1f)) {
@@ -301,7 +312,7 @@ private fun SignedInApp(
                 account = session.account,
                 daily = state.daily,
                 onDate = { selectedDate = it },
-                onOpenSleep = { tab = AppTab.SLEEP },
+                onOpenSleep = { picked = AppTab.SLEEP },
                 onSaveJournal = daily.save,
                 onRefresh = onRefresh,
                 onAdoptConflict = daily.adopt,
@@ -311,6 +322,9 @@ private fun SignedInApp(
                 refreshing = state.refreshing,
                 error = state.error,
                 readOnly = session.identity.viewOnly,
+                // Only on the current day: the league knows this week, not the day somebody is looking back at.
+                league = state.league.takeIf { selectedDate == null || date == Dates.todayIn(dataset.timezone, now) },
+                onOpenLeague = { picked = AppTab.LEAGUE },
             )
             tab == AppTab.SLEEP -> SleepScreen(
                 dataset = dataset,
@@ -338,7 +352,7 @@ private fun SignedInApp(
                 initial = initial,
                 onOpenDay = { day ->
                     selectedDate = day
-                    tab = AppTab.TODAY
+                    picked = AppTab.TODAY
                 },
                 onAccount = openAccount,
             )

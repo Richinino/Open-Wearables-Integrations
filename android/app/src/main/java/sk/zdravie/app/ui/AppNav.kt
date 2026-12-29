@@ -58,8 +58,15 @@ import sk.zdravie.app.ui.theme.LocalZTokens
 import sk.zdravie.app.ui.theme.ZType
 import sk.zdravie.app.ui.theme.panelColor
 
-/** The four bottom tabs; the account opens from the circle top right. */
-enum class AppTab(val title: String) { TODAY("Dnes"), SLEEP("Spánok"), ACTIVITY("Aktivita"), TRENDS("Trendy") }
+/**
+ * The bottom tabs; the account opens from the circle top right. The league comes last and only for
+ * accounts that see it, so the other tabs keep their places.
+ */
+enum class AppTab(val title: String) {
+    TODAY("Dnes"), SLEEP("Spánok"), ACTIVITY("Aktivita"), TRENDS("Trendy"), LEAGUE("Liga");
+
+    companion object { fun shown(league: Boolean): List<AppTab> = if (league) entries else entries - LEAGUE }
+}
 
 /** Stroked line icons copied from the artboard SVGs (viewBox sizes kept). */
 internal object ZIcons {
@@ -85,6 +92,7 @@ internal object ZIcons {
     val sleep = icon("sleep", 20f, 1.6f, "M15.5 12.6A6.5 6.5 0 0 1 7.4 4.5a6.5 6.5 0 1 0 8.1 8.1Z")
     val activity = icon("activity", 20f, 1.6f, "M2.5 10.5h3l2-5 4 9 2-4h4")
     val trends = icon("trends", 20f, 1.6f, "M3 16.5h14M5 13V9M8.7 13V5.5M12.3 13V8M16 13V3.5")
+    val league = icon("league", 24f, 1.9f, "m4 8 4 4 4-7 4 7 4-4-1.6 9H5.6L4 8Zm2 12h12")
     val back = icon("back", 16f, 1.6f, "M10 3 5 8l5 5")
     val forward = icon("forward", 16f, 1.6f, "m6 3 5 5-5 5")
     val warning = icon("warning", 16f, 1.5f, "M8 1.5 15 14H1L8 1.5Z", "M8 6v4m0 2v.5")
@@ -94,6 +102,7 @@ internal object ZIcons {
         AppTab.SLEEP -> sleep
         AppTab.ACTIVITY -> activity
         AppTab.TRENDS -> trends
+        AppTab.LEAGUE -> league
     }
 }
 
@@ -108,7 +117,7 @@ internal fun ZIcon(icon: ImageVector, color: Color, size: Dp, modifier: Modifier
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun AppShell(tab: AppTab, showNav: Boolean, onTab: (AppTab) -> Unit, content: @Composable () -> Unit) {
+internal fun AppShell(tab: AppTab, showNav: Boolean, onTab: (AppTab) -> Unit, tabs: List<AppTab> = AppTab.shown(false), content: @Composable () -> Unit) {
     val t = LocalZTokens.current
     val nav = showNav && !WindowInsets.isImeVisible
     Box(Modifier.fillMaxSize().background(t.bg)) {
@@ -122,14 +131,14 @@ internal fun AppShell(tab: AppTab, showNav: Boolean, onTab: (AppTab) -> Unit, co
             Box(Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(insets), contentAlignment = Alignment.TopCenter) {
                 content()
             }
-            if (nav) BottomNav(tab, onTab)
+            if (nav) BottomNav(tab, onTab, tabs)
         }
     }
 }
 
-/** Four tabs as in the artboard: icon in a 56 x 30 pill (accent tint when selected) and a 12 sp label. */
+/** Tabs as in the artboard: icon in a 56 x 30 pill (accent tint when selected) and a 12 sp label. */
 @Composable
-internal fun BottomNav(selected: AppTab, onSelect: (AppTab) -> Unit) {
+internal fun BottomNav(selected: AppTab, onSelect: (AppTab) -> Unit, tabs: List<AppTab> = AppTab.shown(false)) {
     val t = LocalZTokens.current
     Row(
         Modifier
@@ -141,7 +150,7 @@ internal fun BottomNav(selected: AppTab, onSelect: (AppTab) -> Unit) {
             .selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        AppTab.entries.forEach { tab ->
+        tabs.forEach { tab ->
             val on = tab == selected
             Column(
                 Modifier
@@ -161,7 +170,7 @@ internal fun BottomNav(selected: AppTab, onSelect: (AppTab) -> Unit) {
                 ) {
                     ZIcon(ZIcons.of(tab), if (on) t.accentText else t.ink2, 20.dp)
                 }
-                Text(tab.title, style = ZType.label.copy(fontSize = 12.sp, lineHeight = 16.sp), color = if (on) t.ink else t.ink2)
+                Text(tab.title, style = ZType.label.copy(fontSize = 12.sp, lineHeight = 16.sp), color = if (on) t.ink else t.ink2, maxLines = 1, softWrap = false)
             }
         }
     }

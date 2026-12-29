@@ -269,4 +269,28 @@ class DailyApiTest {
         assertEquals(DailyResult.Unsupported, api.workoutTrack(credential, session, "../data"))
         assertEquals(3, server.requestCount)
     }
+
+    @Test fun `league is read with the session and quietly missing without access or during an outage`() {
+        server.enqueue(ok(sk.zdravie.app.LeagueFixtures.answer()))
+        assertEquals("Eva", (api.league(credential, session) as DailyResult.Ok).value.players[1].name)
+        val request = server.takeRequest()
+        assertEquals("/api/league", request.path)
+        assertEquals(credential.cookie, request.getHeader("Cookie"))
+        assertEquals(session.identity, Payloads.identity(JSONObject(request.getHeader("x-zdravie-identity")!!)))
+
+        server.enqueue(ok(JSONObject().put("available", false)))
+        assertEquals(DailyResult.Unsupported, api.league(credential, session))
+        server.enqueue(MockResponse().setResponseCode(404).setBody("<html>not here</html>"))
+        assertEquals(DailyResult.Unsupported, api.league(credential, session))
+        server.enqueue(MockResponse().setResponseCode(503))
+        assertEquals(DailyResult.Unavailable, api.league(credential, session))
+        server.enqueue(ok(JSONObject().put("available", true)))
+        assertEquals(DailyResult.Unavailable, api.league(credential, session))
+        // Opened for this account later: the earlier "no" was not remembered.
+        server.enqueue(ok(sk.zdravie.app.LeagueFixtures.answer()))
+        assertTrue(api.league(credential, session) is DailyResult.Ok)
+        // Somebody else's answer is never shown.
+        server.enqueue(ok(sk.zdravie.app.LeagueFixtures.answer(), identity = null))
+        failure(409) { api.league(credential, session) }
+    }
 }

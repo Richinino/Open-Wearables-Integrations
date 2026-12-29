@@ -182,6 +182,20 @@ class ZdravieApi(
         }
     }
 
+    override fun league(credential: SessionCredential, session: AppSession): DailyResult<League> {
+        sameSession(validCredential(credential), session)
+        return try {
+            val result = call("api/league", credential, null, session.identity, setOf(200), setOf(404, 501), null)
+            // Not remembered as unsupported: the league may open for this account at any time.
+            if (result.status != 200) DailyResult.Unsupported
+            else (try { LeagueParser.league(result.json) }
+            catch (_: Exception) { throw ApiFailure(503, "Server neposlal použiteľné dáta. Skús to znova.") })
+                ?.let { DailyResult.Ok(it) } ?: DailyResult.Unsupported
+        } catch (error: ApiFailure) {
+            if (error.status == 0 || error.status >= 500) DailyResult.Unavailable else throw error
+        }
+    }
+
     private fun <T> daily(family: String, credential: SessionCredential, session: AppSession, day: String, path: String,
         body: JSONObject?, method: String?, parse: (JSONObject) -> T): DailyResult<T> {
         sameSession(validCredential(credential), session)

@@ -75,6 +75,14 @@ class SessionControllerTest {
             error?.let { throw it }
             return trackResult
         }
+        var leagueResult:DailyResult<League> = DailyResult.Unsupported
+        var leagueError:ApiFailure?=null
+        var leagueCalls=0
+        override fun league(credential:SessionCredential,session:AppSession):DailyResult<League> {
+            leagueCalls++
+            leagueError?.let { throw it }
+            return leagueResult
+        }
         override fun saveJournal(credential:SessionCredential,session:AppSession,day:String,patch:JSONObject,expectedRevision:Long):DailyResult<JournalState> {
             saved.add(Triple(day,patch.toString(),expectedRevision))
             return saveResult
@@ -339,5 +347,50 @@ class SessionControllerTest {
         controller.loadWorkout("w1"); advanceUntilIdle()
         assertNull(controller.state.value.session)
         assertNull(store.value)
+    }
+
+    // ---- League ----
+
+    @Test fun `league arrives with the data and an outage keeps the last one`() = runTest {
+        val api=FakeApi(); val league=sk.zdravie.app.LeagueFixtures.league()
+        val controller=SessionController(api,MemoryStore(),this,StandardTestDispatcher(testScheduler),{0})
+        api.leagueResult=DailyResult.Ok(league)
+        controller.login("a","synthetic",true); advanceUntilIdle()
+        assertEquals(league,controller.state.value.league)
+        assertEquals(100L,controller.state.value.days.single().steps)
+        api.leagueResult=DailyResult.Unavailable
+        controller.refresh(); advanceUntilIdle()
+        assertEquals(league,controller.state.value.league)
+        assertNull(controller.state.value.error)
+        api.leagueResult=DailyResult.Unsupported
+        controller.refresh(); advanceUntilIdle()
+        assertNull(controller.state.value.league)
+        assertEquals(3,api.leagueCalls)
+    }
+    @Test fun `league never crosses accounts and leaves with the session`() = runTest {
+        val api=FakeApi(); val store=MemoryStore()
+        val controller=SessionController(api,store,this,StandardTestDispatcher(testScheduler),{0})
+        api.leagueResult=DailyResult.Ok(sk.zdravie.app.LeagueFixtures.league())
+        controller.login("a","synthetic",true); advanceUntilIdle()
+        assertNotNull(controller.state.value.league)
+        controller.logout()
+        assertNull(controller.state.value.league)
+        api.leagueResult=DailyResult.Unavailable
+        controller.login("b","synthetic",true); advanceUntilIdle()
+        assertNull(controller.state.value.league)
+        assertEquals(900L,controller.state.value.days.single().steps)
+        api.leagueError=ApiFailure(401,"Relácia vypršala.")
+        controller.refresh(); advanceUntilIdle()
+        assertNull(controller.state.value.session)
+        assertNull(store.value)
+    }
+    @Test fun `league answered after a logout is dropped`() = runTest {
+        val api=FakeApi()
+        val controller=SessionController(api,MemoryStore(),this,StandardTestDispatcher(testScheduler),{0})
+        api.leagueResult=DailyResult.Ok(sk.zdravie.app.LeagueFixtures.league())
+        api.duringData={controller.logout()}
+        controller.login("a","synthetic",true); advanceUntilIdle()
+        assertNull(controller.state.value.league)
+        assertNull(controller.state.value.session)
     }
 }

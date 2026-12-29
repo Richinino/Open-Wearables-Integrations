@@ -22,6 +22,7 @@ class SessionController(private val api: MobileApi, private val store: Credentia
     private var loadTicket = 0L
     private var dailyJob: Job? = null
     private var workoutJob: Job? = null
+    private var leagueJob: Job? = null
 
     fun restore() {
         val saved = runCatching { store.read() }.getOrNull()
@@ -79,11 +80,26 @@ class SessionController(private val api: MobileApi, private val store: Credentia
             if (ticket == revision) mutableState.value = AppUiState(session = session, hasLoaded = true)
             return
         }
+        loadLeague(ticket, session, saved)
         val result = withContext(io) { api.data(saved, session) }
         if (ticket == revision) {
-            val daily = mutableState.value.daily.takeIf { mutableState.value.session?.identity == session.identity }
+            val own = mutableState.value.takeIf { it.session?.identity == session.identity }
             mutableState.value = AppUiState(session = session, days = result.days, syncedAt = result.syncedAt, hasLoaded = true,
-                dataset = result.dataset, daily = daily)
+                dataset = result.dataset, daily = own?.daily, league = own?.league)
+        }
+    }
+
+    /** Asked next to the dataset and never in its way: without an answer the app simply has no league. */
+    private fun loadLeague(ticket: Long, session: AppSession, saved: SessionCredential) {
+        val epoch = dailyEpoch
+        leagueJob?.cancel()
+        leagueJob = scope.launch {
+            val answer = fetchDaily(epoch) { api.league(saved, session) } ?: return@launch
+            val state = mutableState.value
+            if (ticket != revision || epoch != dailyEpoch || state.session?.identity != session.identity) return@launch
+            // A short outage keeps the last league on screen; the next refresh asks again.
+            if (answer is DailyResult.Unavailable) return@launch
+            mutableState.value = state.copy(league = (answer as? DailyResult.Ok)?.value)
         }
     }
     fun logout() {
@@ -117,6 +133,8 @@ class SessionController(private val api: MobileApi, private val store: Credentia
         dailyJob = null
         workoutJob?.cancel()
         workoutJob = null
+        leagueJob?.cancel()
+        leagueJob = null
     }
 
     /** Loads the track of the workout [id] opened in the activity screen; a later call replaces it. */
