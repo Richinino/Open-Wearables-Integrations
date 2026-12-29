@@ -424,7 +424,13 @@ def extract(
 
     in_main = _covered([(main.start, main.end)]) if main else set()
     night = heart.minute_series(inputs.lead_in_samples) | minute_hr if main else {}
-    low = _lowest_mean({m: v for m, v in night.items() if m in in_main}, SLEEP_RHR_MINUTES)
+    in_night = {m: v for m, v in night.items() if m in in_main}
+    # Apple Watch reads the resting heart rate every few minutes: no five in a row at night.
+    low = (
+        heart.lowest_sparse_mean(in_night)
+        if heart.is_sparse((*inputs.lead_in_samples, *inputs.samples))
+        else _lowest_mean(in_night, SLEEP_RHR_MINUTES)
+    )
 
     if rest is None or not minute_hr:
         load_values = {**dict.fromkeys(_LOAD_FIELDS), "workout_strain": {}}

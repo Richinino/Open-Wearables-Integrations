@@ -34,7 +34,7 @@ Skóre regenerácie sú odhady. Readiness vie doplniť nameranú HRV z Apple Hea
 - `HRrest` pre záťaž: priemer nočného pokojového tepu za 14 dní **[V, WHOOP]**.
 - `HRmax`: najvyšší pozorovaný tep z tréningov bez ojedinelých výkyvov **[RE]**; kým nie je, Tanaka `208 − 0,7·vek` **[PUB, Tanaka 2001, SEE ≈ 10 bpm]**.
 
-**Nočný pokojový tep** (pre regeneráciu): najnižší 5-min kĺzavý priemer tepu počas hlavného spánku **[A, podľa Oura/WHOOP]**; minúty s krokmi v predošlých 12 min sa vynechajú **[PUB, Mishra 2020]**.
+**Nočný pokojový tep** (pre regeneráciu): najnižší 5-min kĺzavý priemer tepu počas hlavného spánku **[A, podľa Oura/WHOOP]**; minúty s krokmi v predošlých 12 min sa vynechajú **[PUB, Mishra 2020]**. Apple Watch merajú v pokoji len raz za pár minút, preto sa pri nich berie najnižší 30-min priemer podľa hodín, z aspoň 4 meraní rozložených aspoň na 15 min **[A]**.
 
 **Banister TRIMP** za minútu: `Δt·r·k·e^(c·r)`, muži `k = 0,64, c = 1,92`, ženy `k = 0,86, c = 1,67` **[PUB; Polar a Google ho používajú, V]**. 60 min pri r = 0,6 ≈ 73, pri r = 0,75 ≈ 122; Polar uvádza 70–130 za hodinu **[V]**.
 

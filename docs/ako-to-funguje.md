@@ -63,7 +63,7 @@ Pre každý deň podľa slovenského času (polnoc–polnoc, `Europe/Bratislava`
 | Údaj | Ako |
 |---|---|
 | **Kroky** | Najvyššia z troch hodnôt: denný súčet zo Samsung Health (záznam o lokálnej polnoci), súčet hodinových krokov zo Samsungu, súčet krokomera telefónu. Pri čísle je uvedený zdroj. |
-| **Tep** | Priemer za každú minútu. Pokojový tep = najnižší 30-minútový kĺzavý priemer dňa (bez súvislej polhodiny 5. percentil, pod hodinu dát nič). K tomu minimum, priemer, maximum. |
+| **Tep** | Priemer za každú minútu. Pokojový tep = najnižší 30-minútový kĺzavý priemer dňa (bez súvislej polhodiny 5. percentil, pod hodinu dát nič; pri Apple Watch, ktoré v pokoji merajú raz za pár minút, najnižšia polhodina podľa hodín s aspoň 4 meraniami). K tomu minimum, priemer, maximum. |
 | **Zóny** | Minúty podľa % maximálneho tepu: ľahká 50–70 %, stredná 70–85 %, vysoká ≥ 85 %. Maximálny tep = nastavený, inak z kalibrácie, inak najvyšší pozorovaný (strop 210). |
 | **Spánok** | Prekrývajúce sa záznamy z dvoch zdrojov sa zlúčia (vyhráva Health Connect, potom dlhší). Hlavný spánok dňa + zdriemnutia. Minúty v hlbokom, REM, ľahkom spánku a bdení. |
 | **Tréningy** | Rovnaký typ so začiatkom do 2 min = jeden tréning (vyhráva Health Connect). Tep a zóny z minútového tepu počas tréningu. Vzdialenosť zo záznamu Samsung Health v čase začiatku. |

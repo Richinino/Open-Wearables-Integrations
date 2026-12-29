@@ -206,7 +206,7 @@ def compute(inputs: DayInputs, params: Params, timezone: str) -> DayResult:
     tz = ZoneInfo(timezone)
     hr_samples = [s for s in inputs.samples if s.type == HEART_RATE]
     minute_hr = heart.minute_series(hr_samples)
-    resting = heart.resting_hr(minute_hr)
+    resting = heart.resting_hr(minute_hr, heart.is_sparse(hr_samples))
     hr_stats = heart.stats(hr_samples, minute_hr)
     zones = heart.zone_minutes(minute_hr, inputs.profile.max_hr) if minute_hr else None
 

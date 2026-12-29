@@ -459,6 +459,17 @@ def test_sleep_rhr_needs_five_consecutive_minutes():
     assert features.sleep_hr_low_at is None
 
 
+def test_sleep_rhr_of_an_apple_night_read_every_five_minutes():
+    night = session("night", local(-1), local(5))
+    values = [60.0] * 24 + [50.0] * 6 + [60.0] * 30
+    samples = [sample(local(0, 5 * i), HEART_RATE, value, APPLE) for i, value in enumerate(values)]
+
+    features = run(samples, sleeps=[night])
+
+    assert features.sleep_rhr == pytest.approx(50.0)
+    assert features.sleep_hr_low_at == local(2)
+
+
 def test_sleep_rhr_needs_a_main_sleep():
     features = run(hr_minutes(local(0), [55.0] * 60))
 

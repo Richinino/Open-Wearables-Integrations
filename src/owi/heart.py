@@ -22,6 +22,12 @@ _ONE_MINUTE = timedelta(minutes=1)
 # 15 minutes covers the sparsest resting cadence with margin, and stays well below a charge.
 APPLE_MAX_WEAR_GAP = timedelta(minutes=15)
 _APPLE_PROVIDERS = frozenset({"apple", "apple_health"})
+# (A) Lows of a sparse series: a mean over half an hour instead of a run of consecutive
+# minutes, from at least four readings spread over at least half of the window. A short
+# burst of readings a minute apart does not stand for the half hour.
+SPARSE_WINDOW = timedelta(minutes=30)
+SPARSE_MIN_READINGS = 4
+SPARSE_MIN_SPREAD = timedelta(minutes=15)
 _MINUTES_PER_DAY = 1440
 
 
@@ -72,17 +78,46 @@ def worn_minutes(samples: Iterable[Sample], minute_hr: Mapping[datetime, float])
     return min(len(worn), _MINUTES_PER_DAY)
 
 
-def resting_hr(minute_hr: Mapping[datetime, float]) -> float | None:
+def is_sparse(samples: Iterable[Sample]) -> bool:
+    """True when every heart-rate reading is Apple's, so rest is read only every few minutes."""
+    providers = {item.source.provider for item in samples if item.type == HEART_RATE}
+    return bool(providers) and providers <= _APPLE_PROVIDERS
+
+
+def lowest_sparse_mean(minute_hr: Mapping[datetime, float]) -> tuple[float, datetime] | None:
+    """Lowest mean over SPARSE_WINDOW of a sparse series, and the minute it began."""
+    minutes = sorted(minute_hr)
+    best: tuple[float, datetime] | None = None
+    end = 0
+    for index, start in enumerate(minutes):
+        while end < len(minutes) and minutes[end] - start < SPARSE_WINDOW:
+            end += 1
+        window = minutes[index:end]
+        if len(window) < SPARSE_MIN_READINGS or window[-1] - start < SPARSE_MIN_SPREAD:
+            continue
+        mean = fmean(minute_hr[m] for m in window)
+        if best is None or mean < best[0]:
+            best = (mean, start)
+    return best
+
+
+def resting_hr(minute_hr: Mapping[datetime, float], sparse: bool = False) -> float | None:
     """Lowest 30-minute rolling mean over consecutive minutes.
 
-    Without any 30-minute run the 5th percentile stands in; under an hour of data
-    there is no estimate at all.
+    In a sparse series (is_sparse) only workouts have runs of consecutive minutes, so there
+    the lowest half hour by the clock counts instead. Without any such stretch the 5th
+    percentile stands in; under an hour of data there is no estimate at all.
     """
     if len(minute_hr) < MIN_MINUTES_FOR_RESTING:
         return None
 
     minutes = sorted(minute_hr)
     best: float | None = None
+    if sparse:
+        low = lowest_sparse_mean(minute_hr)
+        if low is not None:
+            return low[0]
+        minutes = []
     run_start = 0
     for index, minute in enumerate(minutes):
         if index > 0 and minute - minutes[index - 1] != _ONE_MINUTE:

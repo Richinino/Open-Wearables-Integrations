@@ -150,7 +150,7 @@ class RefDay:
         minute_hr = heart.minute_series(inputs.samples)
         return cls(
             minute_hr=minute_hr,
-            resting=heart.resting_hr(minute_hr),
+            resting=heart.resting_hr(minute_hr, heart.is_sparse(inputs.samples)),
             intervals=tuple((w.start, w.end) for w in inputs.workouts),
             start=inputs.start,
             end=inputs.end,
