@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { DEMO_LEAGUE } from "./demo-league";
 import { CROWN_KEYS, displayName, type Discipline, type DisciplineRow, type League } from "./league";
 import {
-  accusative, boardRows, boardSentence, count, crownHolders, crownMove, crownNews, familyAlt, familyText, holdersText, nightWords, outOf, plain, weekRange, yesterdaysOrder,
+  archivedBoard, archiveSentence, personalAverage, boardRows, boardSentence, count, crownHolders, crownMove, crownNews, familyAlt, familyText, holdersText, nightWords, outOf, plain, weekRange, yesterdaysOrder,
   type BoardView,
 } from "./league-view";
 
@@ -38,10 +38,7 @@ describe("Slovak forms", () => {
     expect(clean(weekRange("2026-12-28", "2027-01-03"))).toBe("28. 12. – 3. 1.");
   });
 
-  it("bends only names with a safe ending", () => {
-    expect([accusative("Jana", "female"), accusative("mama", "female"), accusative("Ocko", "male"), accusative("Peter", "male"), accusative("Tomáš", "male")]).toEqual(["Janu", "mamu", "Ocka", "Petra", "Tomáša"]);
-    expect([accusative("Richi", "male"), accusative("Ingrid", "female"), accusative("Jana", null), accusative("Jana M.", "female"), accusative("🦊", "male")]).toEqual([null, null, null, null, null]);
-  });
+
 });
 
 describe("the night", () => {
@@ -65,11 +62,11 @@ describe("the night", () => {
 });
 
 describe("the board", () => {
-  it("shows the gap to the next place and the lead", () => {
+  it("shows the gap to first place and the lead", () => {
     expect(boardRows(league(), "week").map((item) => [item.player, item.place, item.number, clean(item.gap), clean(item.aside)])).toEqual([
       ["p1", 1, "23", "náskok 4 body", "↑ včera 2."],
       ["p2", 2, "19", "4 body na 1. miesto", "↓ včera 1."],
-      ["p3", 3, "16", "3 body na 2. miesto", ""],
+      ["p3", 3, "16", "7 bodov na 1. miesto", ""],
     ]);
     expect(boardRows(league(), "duration").map((item) => clean(item.have))).toEqual(["4 z 5 nocí", "4 z 5 nocí", "3 z 5 nocí"]);
   });
@@ -99,30 +96,33 @@ describe("the board", () => {
 
 describe("the sentence under the board", () => {
   it("counts the way to the rival ahead", () => {
-    expect(say(league(), "week")).toBe("Na Janu ti chýbajú 4 body. Asi 35 minút spánku za noc navyše a máte rovnako bodov.");
-    expect(say(league(), "duration")).toBe("Na Janu ti chýba asi 35 minút spánku za noc. Ráta sa 5 najlepších nocí, zatiaľ máš 4.");
-    expect(say(league(), "regularity")).toContain("Na Janu ti chýba 8 bodov pravidelnosti.");
+    expect(say(league(), "week")).toBe("Na 1. miesto ti chýbajú 4 body. Dĺžka spánku · tu na lídra strácaš 2 body.");
+    expect(say(league(), "duration")).toBe("Na 1. miesto ti chýba asi 35 minút spánku v priemere na noc. Ráta sa 5 najlepších nocí, zatiaľ máš 4.");
+    expect(say(league(), "regularity")).toContain("Na 1. miesto ti chýba 12 bodov.");
   });
 
-  it("names the place when the name cannot be bent", () => {
-    expect(say(league((copy) => { copy.players[0].name = "Richi"; copy.players[0].sex = "male"; }), "week")).toContain("Na 1. miesto ti chýbajú 4 body.");
+  it("shows a real zero in sport without awarding a rank", () => {
+    const copy = league((copy) => { Object.assign(row(copy, "sport", "p1"), { place: null, points: 0, value: 0 }); });
+    const zero = boardRows(copy, "sport")[1];
+    expect(zero).toMatchObject({ number: "0", place: null, aside: "0/3 b" });
+    expect(clean(zero.gap)).toBe("3 dni na 1. miesto");
   });
 
   it("tells the leader about the lead and the crown", () => {
-    expect(say(league(), "steps")).toContain("Vedieš o 22 %. Koruna je tvoja.");
+    expect(say(league(), "steps")).toContain("Vedieš o 22 percentuálnych bodov. Koruna je tvoja.");
     expect(say(league(), "active")).toContain("Ty a Jana máte rovnako. Koruna je zatiaľ spoločná.");
     expect(say(league((copy) => { copy.me = "p1"; }), "week")).toBe("Vedieš o 4 body. Rozhodne nedeľa, poradie sa môže ešte otočiť.");
   });
 
   it("never promises more than a full sleep goal", () => {
     const full = league((copy) => { row(copy, "duration", "p1").value = 100; });
-    expect(say(full, "week")).toContain("a máte rovnako bodov");
+    expect(say(full, "duration")).toContain("45 minút");
     const both = league((copy) => { for (const player of ["p1", "p2"]) Object.assign(row(copy, "duration", player), { value: 100, place: 1, points: 6 }); });
     expect(say(both, "duration")).toBe("Máš plný cieľ a s ním zlato. To isté môžu mať všetci.");
   });
 
   it("has words for a rookie, no data, an empty week, no sport, one player and a visitor", () => {
-    expect(say(league((copy) => { copy.me = "p3"; }), "steps")).toBe("Zbierame tvoj bežný deň. Porovnáva sa s tvojím priemerom, naň treba aspoň 7 dní s hodinkami. Dovtedy máš 2 body za rozbeh.");
+    expect(say(league((copy) => { copy.me = "p3"; }), "steps")).toBe("Zbierame tvoj bežný deň. Na výpočet mediánu treba aspoň 7 dní s hodinkami. Dovtedy máš 2 body za rozbeh.");
     expect(say(league((copy) => { Object.assign(row(copy, "score", "p2"), { state: "none", place: null, value: null }); }), "score")).toContain("Tu ešte nemáš dosť dát.");
     expect(say(monday(), "week")).toContain("Nový týždeň, všetci od nuly.");
     expect(say(monday(), "week")).toContain("príde dnes o 12:00.");
@@ -167,7 +167,7 @@ describe("a crown changes hands", () => {
 
   it("says who took it and how to get it back", () => {
     const news = crownNews(league(), { crown: "duration", from: "p2", to: "p1" });
-    expect(clean(`${plain(news.lead)} ${news.way}`)).toBe("Ojoj, koruna za dĺžku spánku ti ušla. Má ju Jana. Na Janu ti chýba asi 35 minút spánku za noc.");
+    expect(clean(`${plain(news.lead)} ${news.way}`)).toBe("Ojoj, koruna za dĺžku spánku ti ušla. Má ju Jana. Na 1. miesto ti chýba asi 35 minút spánku v priemere na noc.");
   });
 });
 
@@ -187,5 +187,30 @@ describe("the family goal", () => {
 describe("names", () => {
   it("hides who left", () => {
     expect([displayName(league(), "p2"), displayName(league(), "p1"), displayName(league(), null)]).toEqual(["Ty", "Jana", "skrytý hráč"]);
+  });
+});
+
+describe("archive and baseline", () => {
+  it("shows only the snapshot's crowns, standings and discipline results", () => {
+    const live = league();
+    const previous = live.history[1];
+    expect(archivedBoard(live, previous)).toBeNull();
+    previous.standings = previous.rows.map((r) => ({ player: r.player!, points: r.points!, place: r.place, previous_place: null }));
+    previous.disciplines = structuredClone(live.disciplines);
+    const old = archivedBoard(live, previous)!;
+    expect(old.night).toBeNull();
+    expect(crownHolders(old).week).toEqual(["p2"]);
+    expect(crownHolders(live).week).toEqual(["p1"]);
+    expect(plain(archiveSentence(old, "week").lead)).toContain("Ty");
+    expect(boardRows(old, "week")[0].number).toBe("24");
+    expect(clean(archiveSentence(old, "regularity").way)).toContain("12 bodov");
+  });
+
+  it("uses only my own baseline and labels estimates", () => {
+    const live = league();
+    row(live, "steps", "p1").baseline = 9000;
+    expect(personalAverage(live, "steps")).toBe("");
+    row(live, "steps", "p2").baseline = 8000;
+    expect(clean(personalAverage(live, "steps"))).toBe("Tvoj základ 8 000 krokov · priemer ≈ 9 440 krokov");
   });
 });

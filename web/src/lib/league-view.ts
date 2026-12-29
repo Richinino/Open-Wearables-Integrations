@@ -1,12 +1,11 @@
 // What the league page says: rows of the board, the gaps between people and the sentences.
-// Pure functions, so every Slovak form is tested. Texts never assume the viewer's gender and
-// bend a nickname only when the ending is safe; otherwise they name the place instead.
+// Keep wording independent of the viewer’s gender.
 
 import { addDays, weekdayIndex } from "./dates";
 import { DASH, formatDayMonth, formatDuration, formatInt, plural } from "./format";
 import {
-  DISCIPLINE_KEYS, DISCIPLINE_TONE, displayName, playerById,
-  type Crown, type Discipline, type DisciplineRow, type DisciplineTable, type League, type LeagueNight,
+  DISCIPLINE_KEYS, DISCIPLINE_LABELS, DISCIPLINE_TONE, displayName,
+  type Crown, type Discipline, type DisciplineRow, type DisciplineTable, type League, type LeagueNight, type LeagueWeek,
 } from "./league";
 
 /** Text with emphasised parts. */
@@ -29,7 +28,8 @@ const FORMS = {
   day: ["deň", "dni", "dní"],
   minute: ["minúta", "minúty", "minút"],
   week: ["týždeň", "týždne", "týždňov"],
-  percent: ["%", "%", "%"],
+  percent: ["p. b.", "p. b.", "p. b."],
+  percentagePoint: ["percentuálny bod", "percentuálne body", "percentuálnych bodov"],
 } as const satisfies Record<string, Form>;
 
 export const count = (n: number, form: keyof typeof FORMS): string => `${formatInt(n)}${NB}${plural(n, ...(FORMS[form] as Form))}`;
@@ -42,20 +42,6 @@ const join = (names: string[]): string => (names.length < 2 ? names.join("") : `
 /** The viewer first, then the others: "Ty a Jana". */
 export function namesOf(league: League, ids: (string | null)[]): string {
   return join([...ids].sort((x, y) => Number(y === league.me) - Number(x === league.me)).map((id) => displayName(league, id)));
-}
-
-const IRREGULAR = new Map([["Peter", "Petra"], ["Alexander", "Alexandra"], ["Pavol", "Pavla"], ["Otec", "Otca"], ["Ocko", "Ocka"], ["Dedo", "Deda"]]);
-
-/** Accusative of a nickname ("na Janu"), or null when the ending is not safe to bend. */
-export function accusative(name: string, sex: "male" | "female" | null): string | null {
-  const known = IRREGULAR.get(name);
-  if (known) return known;
-  if (!sex || !/^\p{L}\p{Ll}+$/u.test(name)) return null;
-  if (name.endsWith("a")) return `${name.slice(0, -1)}u`;
-  if (sex === "female") return null;
-  if (name.endsWith("o")) return `${name.slice(0, -1)}a`;
-  if (name.endsWith("ec")) return `${name.slice(0, -2)}ca`;
-  return /[bcčdďfghjkľlmnňprsštťvzž]$/.test(name) ? `${name}a` : null;
 }
 
 export function weekRange(start: string, end: string): string {
@@ -105,12 +91,13 @@ export interface BoardRow {
   unitShort: string;
   /** "4 body na 1. miesto", "náskok 4 body", or why there is no place. */
   gap: string;
+  gapToFirst?: number;
   /** Points of a discipline, or yesterday's place of the week. */
   aside: string;
   /** 0..1, the length of the measuring line. */
   measure: number;
   /** Points per discipline for the week, in their colours. */
-  parts: { key: Discipline; tone: "sleep" | "move"; points: number }[];
+  parts: { key: Discipline; tone: (typeof DISCIPLINE_TONE)[Discipline]; points: number }[];
   days: (number | null)[];
   /** Nights or days that count so far. */
   have: string;
@@ -125,9 +112,14 @@ function gapForm(view: BoardView): "point" | "percent" | "day" {
   return view === "week" || view === "regularity" ? "point" : view === "sport" ? "day" : "percent";
 }
 
+function fullGapForm(view: BoardView) {
+  const form = gapForm(view);
+  return form === "percent" ? "percentagePoint" : form;
+}
+
 function waitingText(league: League, key: Discipline, row: DisciplineRow): string {
   if (row.state === "rookie") return row.player === league.me ? "zbierame tvoj bežný deň" : "zbiera sa bežný deň";
-  return key === "regularity" ? "treba 5 nocí po sebe" : "zatiaľ málo dát";
+  return key === "regularity" ? "chýbajú páry nocí" : "zatiaľ málo dát";
 }
 
 function haveText(key: Discipline, row: DisciplineRow): string {
@@ -156,31 +148,35 @@ export function boardRows(league: League, view: BoardView): BoardRow[] {
     }
   } else {
     const table = tableOf(league, view);
-    const values = (table?.rows ?? []).flatMap((row) => [row.value ?? 0, ...row.days.map((day) => day ?? 0)]);
+    if (!table) return [];
+    const values = table.rows.flatMap((row) => [row.value ?? 0, ...row.days.map((day) => day ?? 0)]);
     const top = view === "sport" ? 5 : Math.max(100, ...values);
-    for (const row of table?.rows ?? []) {
-      const value = row.state === "ok" && row.place !== null && row.value !== null ? Math.round(row.value) : null;
+    for (const row of table.rows) {
+      const value = row.state === "ok" && (row.place !== null || (view === "sport" && row.value === 0)) && row.value !== null ? Math.round(row.value) : null;
       const unit = value === null ? "" : view === "sport" ? plural(value, ...FORMS.day) : view === "regularity" ? "" : "%";
       ranked.push({
         value,
         row: {
           player: row.player, place: value === null ? null : row.place, number: value === null ? DASH : formatInt(value), unit, unitShort: unit,
           gap: value === null ? waitingText(league, view, row) : "",
-          aside: row.points ? `+${row.points}${NB}b` : "",
+          aside: `${row.points}/${3 * table.weight} b`,
           measure: Math.max(0, Math.min(1, (value ?? 0) / top)), parts: [],
           days: row.days.some((day) => day !== null) ? row.days.map((day) => (day === null ? null : Math.max(0, Math.min(1, day / (view === "sport" ? 1 : top))))) : [],
           have: value === null && row.state === "none" && row.have === 0 ? "" : haveText(view, row),
-          holder: table?.holders.includes(row.player) ?? false,
+          holder: table.holders.includes(row.player),
         },
       });
     }
   }
   const form = gapForm(view);
   ranked.forEach(({ row, value }, index) => {
-    if (row.place === null || value === null) return;
-    const ahead = ranked.slice(0, index).reverse().find((other) => other.row.place !== null && other.row.place < row.place!);
-    if (ahead) {
-      row.gap = `${count(ahead.value! - value, form)} na${NB}${ahead.row.place}.${NB}miesto`;
+    if (value === null) return;
+    if (row.place !== 1) {
+      const first = ranked.find((other) => other.row.place === 1);
+      if (first?.value != null) {
+        row.gapToFirst = first.value - value;
+        row.gap = `${count(row.gapToFirst, form)} na${NB}1.${NB}miesto`;
+      } else if (row.place === null) row.gap = "bez športového dňa";
       return;
     }
     const behind = ranked.slice(index + 1).find((other) => other.row.place !== null && other.row.place > row.place!);
@@ -216,50 +212,13 @@ const myGoal = (league: League): number => league.night?.rows.find((row) => row.
 /** Percent of the sleep goal as minutes per night, in fives. */
 const nightMinutes = (league: League, percent: number): number => Math.max(5, Math.round(((percent / 100) * myGoal(league)) / 5) * 5);
 
-/** "Na Janu", or "Na 1. miesto" when the name cannot be bent. */
-function towards(league: League, player: string, place: number): string {
-  const person = playerById(league, player);
-  const bent = person && accusative(person.name, person.sex);
-  return `Na ${bent ?? `${place}.${NB}miesto`}`;
-}
-
-const VALUE_CAP: Partial<Record<Discipline, number>> = { duration: 100, sport: 5 };
-
-/** Points of everybody in one discipline if the viewer had `value`. Mirrors league_rules.py. */
-function pointsWith(table: DisciplineTable, me: string, value: number): Map<string, number> {
-  const values = table.rows.filter((row) => row.place !== null && row.value !== null).map((row) => ({ player: row.player, value: row.player === me ? value : Math.round(row.value!) }));
-  const points = new Map(table.rows.map((row) => [row.player, row.points]));
-  for (const row of values) points.set(row.player, Math.max(0, 3 - values.filter((other) => other.value > row.value).length) * table.weight);
-  return points;
-}
-
-const COST: Record<Discipline, number> = { duration: 1, regularity: 1.2, score: 1.1, steps: 0.8, active: 0.8, sport: 12 };
-
-/** The cheapest overtaking that helps most against `rival`: what it takes and the points left. */
-function bestMove(league: League, rival: string): { effort: string; left: number } | null {
-  const me = league.me;
-  if (!me) return null;
-  const moves = league.disciplines.flatMap((table) => {
-    const mine = table.rows.find((row) => row.player === me);
-    if (!mine || mine.place === null || mine.value === null) return [];
-    const next = table.rows.filter((row) => row.place !== null && row.value !== null && row.place < mine.place!).sort((x, y) => x.value! - y.value!)[0];
-    if (!next) return [];
-    const goal = Math.min(Math.round(next.value!) + 1, VALUE_CAP[table.key] ?? Infinity);
-    const after = pointsWith(table, me, goal);
-    const total = (player: string) => league.disciplines.reduce((sum, other) => sum + (other.key === table.key ? (after.get(player) ?? 0) : pointsOf(other, player)), 0);
-    const n = Math.max(1, Math.round(next.value!) - Math.round(mine.value));
-    const effort: Record<Discipline, string> = {
-      duration: `Asi ${count(nightMinutes(league, next.value! - mine.value), "minute")} spánku za noc navyše`,
-      regularity: `Pravidelnosť vyššia o ${count(n, "point")}`,
-      score: `Skóre spánku vyššie o ${count(n, "percent")}`,
-      steps: `O ${count(n, "percent")} viac krokov`,
-      active: `O ${count(n, "percent")} viac pohybu`,
-      sport: `Ešte ${count(n, "day")} so športom`,
-    };
-    return [{ effort: effort[table.key], left: total(rival) - total(me), cost: n * COST[table.key] }];
-  });
-  moves.sort((x, y) => Number(x.left > 0) - Number(y.left > 0) || (x.left > 0 ? x.left - y.left : 0) || x.cost - y.cost);
-  return moves[0] ?? null;
+/** Show a concrete point difference without promising that tomorrow will change the weekly mean. */
+function biggestGap(league: League, leader: string): string {
+  const [gap] = league.disciplines.map((table) => ({
+    label: DISCIPLINE_LABELS[table.key].name,
+    difference: pointsOf(table, leader) - pointsOf(table, league.me!),
+  })).sort((a, b) => b.difference - a.difference);
+  return gap?.difference > 0 ? `${gap.label} · tu na lídra strácaš ${count(gap.difference, "point")}.` : "";
 }
 
 function weekSentence(league: League, rows: BoardRow[]): Sentence {
@@ -271,7 +230,7 @@ function weekSentence(league: League, rows: BoardRow[]): Sentence {
   }
   if (!mine) return { lead: [`${rows.filter((row) => row.place === 1).length > 1 ? "Vedú" : "Vedie"} ${holdersText(league, "week")}.`], way: "" };
   if (league.players.length === 1) return { lead: ["Zatiaľ hráš bez súpera."], way: "Poradie ožije, len čo sa pridá niekto ďalší." };
-  const ahead = league.standings.filter((standing) => standing.points > mine.points).at(-1);
+  const ahead = league.standings.find((standing) => standing.place === 1 && standing.points > mine.points);
   if (!ahead) {
     const tied = league.standings.filter((standing) => standing.place === mine.place);
     if (tied.length > 1) return { lead: [`${namesOf(league, tied.map((standing) => standing.player))} máte rovnako, `, b(count(mine.points, "point")), "."], way: "Prvé miesto je zatiaľ spoločné. Rozhodne pár ďalších nocí." };
@@ -279,11 +238,8 @@ function weekSentence(league: League, rows: BoardRow[]): Sentence {
     return { lead: behind ? ["Vedieš o ", b(count(mine.points - behind.points, "point")), "."] : ["Zatiaľ si na čele."], way: "Rozhodne nedeľa, poradie sa môže ešte otočiť." };
   }
   const gap = ahead.points - mine.points;
-  const lead: Rich = [`${towards(league, ahead.player, ahead.place)} ti ${missing(gap)} `, b(count(gap, "point")), "."];
-  const move = bestMove(league, ahead.player);
-  if (!move) return { lead, way: "Do nedele je ešte čas." };
-  const after = move.left > 0 ? (move.left < gap ? `a rozdiel klesne na ${count(move.left, "point")}` : "ťa posunie bližšie") : move.left === 0 ? "a máte rovnako bodov" : "a si vyššie";
-  return { lead, way: `${move.effort} ${after}.` };
+  const lead: Rich = [`Na 1.${NB}miesto ti ${missing(gap)} `, b(count(gap, "point")), "."];
+  return { lead, way: biggestGap(league, ahead.player) };
 }
 
 const TIPS: Record<Exclude<Discipline, "duration">, string> = {
@@ -291,7 +247,7 @@ const TIPS: Record<Exclude<Discipline, "duration">, string> = {
   score: "Rastie, keď pospíš celú svoju potrebu na danú noc.",
   steps: "Prechádzka po večeri to pohne.",
   active: "Pohne to aj svižná chôdza.",
-  sport: "Ráta sa každý tréning aspoň 20 minút.",
+  sport: "Viac tréningov v ten istý deň sa ráta iba raz.",
 };
 
 /** The sentence under the board: how much is missing, then the way to close it. */
@@ -302,31 +258,35 @@ export function boardSentence(league: League, view: BoardView): Sentence {
   const mine = table?.rows.find((row) => row.player === league.me);
   const ranked = (table?.rows ?? []).filter((row) => row.place !== null && row.value !== null);
   if (!table || !mine) return { lead: [ranked.length ? `Vedie ${namesOf(league, ranked.filter((row) => row.place === 1).map((row) => row.player))}.` : "Zatiaľ bez poradia."], way: "" };
-  if (mine.state === "rookie") return { lead: ["Zbierame tvoj bežný deň."], way: `Porovnáva sa s tvojím priemerom, naň treba aspoň 7 dní s hodinkami.${mine.points ? ` Dovtedy máš ${count(mine.points, "point")} za rozbeh.` : ""}` };
+  if (mine.state === "rookie") return { lead: ["Zbierame tvoj bežný deň."], way: `Na výpočet mediánu treba aspoň 7 dní s hodinkami.${mine.points ? ` Dovtedy máš ${count(mine.points, "point")} za rozbeh.` : ""}` };
+  if (view === "sport" && mine.value === 0) {
+    const days = ranked[0]?.value ?? 0;
+    return { lead: days ? [`Na 1. miesto ti ${missing(days)} `, b(count(days, "day")), " so športom."] : ["Tento týždeň ešte nikto nešportoval."], way: TIPS.sport };
+  }
   if (mine.place === null || mine.value === null) {
     return ranked.length === 0
       ? { lead: ["Začína sa od nuly."], way: table.holders.length ? "Koruna zatiaľ ostáva, kde bola." : "" }
-      : { lead: ["Tu ešte nemáš dosť dát."], way: view === "regularity" ? "Pravidelnosť potrebuje 5 nocí po sebe." : "Stačí nosiť hodinky aj v noci, miesto sa doplní samo." };
+      : { lead: ["Tu ešte nemáš dosť dát."], way: view === "regularity" ? "V posledných 8 dňoch treba aspoň 4 dvojice susedných dní so spánkom." : "Stačí nosiť hodinky aj v noci, miesto sa doplní samo." };
   }
   const value = Math.round(mine.value);
   const open = view !== "sport" && view !== "regularity" && mine.have < mine.need ? `Ráta sa ${mine.need} najlepších ${DISCIPLINE_TONE[view] === "sleep" ? "nocí" : "dní"}, zatiaľ máš ${mine.have}.` : "";
-  const ahead = ranked.filter((row) => row.place! < mine.place!).at(-1);
+  const ahead = ranked.find((row) => row.place === 1 && mine.place !== 1);
   if (!ahead) {
     if (view === "duration" && value >= 100) return { lead: ["Máš plný cieľ a s ním zlato."], way: "To isté môžu mať všetci." };
     const tied = ranked.filter((row) => row.place === mine.place);
-    if (view === "sport" && value === 0) return { lead: ["Tento týždeň ešte nikto nešportoval."], way: TIPS.sport };
     if (tied.length > 1) return { lead: [`${namesOf(league, tied.map((row) => row.player))} máte rovnako.`], way: `${table.holders.includes(mine.player) && table.holders.length > 1 ? "Koruna je zatiaľ spoločná. " : ""}${open}`.trim() };
     const behind = ranked.find((row) => row.place! > mine.place!);
-    return { lead: behind ? ["Vedieš o ", b(count(value - Math.round(behind.value!), gapForm(view))), "."] : ["Zatiaľ si tu na čele."], way: `${table.holders.includes(mine.player) ? "Koruna je tvoja. " : ""}${open}`.trim() };
+    return { lead: behind ? ["Vedieš o ", b(count(value - Math.round(behind.value!), fullGapForm(view))), "."] : ["Zatiaľ si tu na čele."], way: `${table.holders.includes(mine.player) ? "Koruna je tvoja. " : ""}${open}`.trim() };
   }
-  const to = towards(league, ahead.player, ahead.place!);
+  const to = `Na 1.${NB}miesto`;
   if (view === "duration") {
     const minutes = nightMinutes(league, ahead.value! - mine.value);
-    return { lead: [`${to} ti ${missing(minutes)} asi `, b(count(minutes, "minute")), " spánku za noc."], way: open || "Stačí zaspať o toľko skôr." };
+    return { lead: [`${to} ti ${missing(minutes)} asi `, b(count(minutes, "minute")), " spánku v priemere na noc."], way: open || "Porovnávame priemer z piatich najlepších nocí." };
   }
   const n = Math.max(1, Math.round(ahead.value!) - value);
-  const what: Record<Exclude<Discipline, "duration">, string> = { regularity: " pravidelnosti.", score: " skóre.", steps: " krokov.", active: " pohybu.", sport: " so športom." };
-  return { lead: [`${to} ti ${missing(n)} `, b(count(n, gapForm(view))), what[view]], way: `${TIPS[view]} ${open}`.trim() };
+  const unit = view === "steps" ? "krokov" : "min";
+  const approx = mine.baseline ? `Rozdiel je asi ${formatInt(n * mine.baseline / 100)} ${unit} denne pri tvojom základe.` : TIPS[view];
+  return { lead: [`${to} ti ${missing(n)} `, b(count(n, fullGapForm(view))), view === "sport" ? " so športom." : "."], way: `${approx} ${open}`.trim() };
 }
 
 // --------------------------------------------------------------------------- crown changes
@@ -372,10 +332,10 @@ export function crownNews(league: League, move: CrownMove): Sentence {
 export function familyText(league: League): string {
   const { done, target, streak } = league.family;
   const left = target - done;
-  if (left <= 0) return `Súhvezdie je hotové. Reťaz sa v${NB}pondelok predĺži na ${count(streak + 1, "week")}.`;
+  if (left <= 0) return `Cieľ je splnený. Reťaz sa v${NB}pondelok predĺži na ${count(streak + 1, "week")}.`;
   if (done === 0) return `Do nedele treba ${count(left, "night")} v${NB}cieli. Je jedno čie, svietia všetkým.`;
   const lead = left === 1 ? "Chýba už len jedna noc. Je jedno čia, svieti všetkým." : `${plural(left, "Chýba", "Chýbajú", "Chýba")} ešte ${count(left, "night")}. Je jedno čie, svietia všetkým.`;
-  const mine = league.night?.rows.find((row) => row.player === league.me);
+  const mine = league.night?.day === league.today ? league.night.rows.find((row) => row.player === league.me) : null;
   const short = mine ? Math.ceil(mine.goal_minutes * 0.9) - mine.sleep_minutes : 0;
   return short > 0 && short <= 10 ? `${lead} Dnes ti do hviezdy ${missed(short)} ${short === 1 ? "jediná minúta" : count(short, "minute")}.` : lead;
 }
@@ -383,4 +343,40 @@ export function familyText(league: League): string {
 /** Nights in goal per weekday, for screen readers. */
 export function familyAlt(league: League): string {
   return league.family.nights.map((night) => `${WEEKDAYS[weekdayIndex(night.day)]}: ${night.met.length ? namesOf(league, night.met) : "nikto"}`).join("; ") || "Zatiaľ žiadna noc v cieli";
+}
+
+// A snapshot supplies its own standings and crowns. Never mix live results into an old board.
+export function archivedBoard(live: League, week: LeagueWeek): League | null {
+  const { standings, disciplines, start, end, winners } = week;
+  if (!standings?.length || !disciplines?.length) return null;
+  const players = live.players.filter((p) => standings.some((s) => s.player === p.id)).map((p) => {
+    const crowns: Crown[] = disciplines.filter((d) => d.holders.includes(p.id)).map((d) => d.key);
+    if (winners.includes(p.id)) crowns.push("week");
+    return { ...p, crowns };
+  });
+  return {
+    ...live, week: { start, end, day: 7 }, today: end, players, standings, disciplines,
+    night: null, most_steps: { rows: [], holders: [] }, family: { done: 0, target: 0, streak: 0, nights: [] }, history: [],
+  };
+}
+
+export function archiveSentence(league: League, view: BoardView): Sentence {
+  const rows = boardRows(league, view);
+  const winners = rows.filter((row) => row.place === 1);
+  if (!winners.length) return { lead: [rows.some((r) => r.place !== null) ? "Víťaz je skrytý." : "Bez poradia."], way: "Týždeň je uzavretý." };
+  const mine = rows.find((row) => row.player === league.me);
+  const lead: Rich = [winners.length > 1 ? "Spoločné prvenstvo · " : "Prvé miesto · ", b(namesOf(league, winners.map((row) => row.player)))];
+  if (mine?.gapToFirst !== undefined) {
+    return { lead, way: `Tvoj odstup od prvého miesta bol ${count(mine.gapToFirst, fullGapForm(view))}.` };
+  }
+  return { lead, way: "Týždeň je uzavretý." };
+}
+
+export function personalAverage(league: League, view: BoardView) {
+  if (view !== "steps" && view !== "active") return "";
+  const mine = tableOf(league, view)?.rows.find((row) => row.player === league.me);
+  if (!mine?.baseline) return "";
+  const unit = view === "steps" ? "krokov" : "min";
+  const average = mine.value === null ? "" : ` · priemer ≈ ${formatInt(mine.baseline * mine.value / 100)} ${unit}`;
+  return `Tvoj základ ${formatInt(mine.baseline)} ${unit}${average}`;
 }

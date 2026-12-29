@@ -12,6 +12,8 @@ export interface Standing { player: string; place: number; previous_place: numbe
 export interface DisciplineRow {
   player: string;
   state: RowState;
+  /** Viewer only, in steps or active minutes. */
+  baseline?: number | null;
   place: number | null;
   points: number;
   value: number | null;
@@ -22,7 +24,14 @@ export interface DisciplineRow {
   days: (number | null)[];
 }
 export interface DisciplineTable { key: Discipline; weight: 1 | 2; unit: "percent" | "index" | "days"; holders: string[]; rows: DisciplineRow[] }
-export interface LeagueWeek { start: string; end: string; winners: string[]; rows: { player: string | null; place: number; points: number | null }[] }
+export interface LeagueWeek {
+  start: string;
+  end: string;
+  winners: string[];
+  rows: { player: string | null; place: number; points: number | null }[];
+  disciplines?: DisciplineTable[];
+  standings?: Standing[];
+}
 
 export interface League {
   mode: "preview" | "on";
@@ -45,17 +54,17 @@ export type LeagueAnswer = { available: false } | { available: true; league: Lea
 export const DISCIPLINE_KEYS: Discipline[] = ["duration", "regularity", "score", "steps", "active", "sport"];
 export const CROWN_KEYS: Crown[] = ["week", ...DISCIPLINE_KEYS, "most_steps"];
 
-export const DISCIPLINE_TONE: Record<Discipline, "sleep" | "move"> = {
-  duration: "sleep", regularity: "sleep", score: "sleep", steps: "move", active: "move", sport: "move",
+export const DISCIPLINE_TONE: Record<Discipline, "sleep" | "move" | "sport"> = {
+  duration: "sleep", regularity: "sleep", score: "sleep", steps: "move", active: "move", sport: "sport",
 };
 
 export const DISCIPLINE_LABELS: Record<Discipline, { name: string; short: string; about: string }> = {
   duration: { name: "Dĺžka spánku", short: "Dĺžka", about: "5 najlepších nocí oproti vlastnému cieľu. Kto má 100 %, má zlato." },
-  regularity: { name: "Pravidelnosť", short: "Pravidelnosť", about: "Ako podobne spíš noc čo noc. 100 je každý deň rovnako." },
-  score: { name: "Skóre spánku", short: "Skóre", about: "Priemer Sleep Performance z 5 najlepších nocí." },
-  steps: { name: "Kroky", short: "Kroky", about: "5 najlepších dní oproti vlastnému bežnému dňu. 100 % je bežný deň." },
-  active: { name: "Aktívne minúty", short: "Aktivita", about: "5 najlepších dní oproti vlastnému bežnému dňu. 100 % je bežný deň." },
-  sport: { name: "Šport", short: "Šport", about: "Dni s tréningom aspoň 20 minút, najviac 5." },
+  regularity: { name: "Pravidelnosť", short: "Pravidelnosť", about: "Za posledných 8 dní porovnávame spánok v rovnakom čase. Úplná zhoda je 100." },
+  score: { name: "Skóre spánku", short: "Skóre", about: "Priemer z 5 najlepších nocí. 100 % znamená splnenú potrebu spánku." },
+  steps: { name: "Kroky", short: "Kroky", about: "Priemer z 5 najlepších ukončených dní. 100 % je tvoj bežný deň (medián za 28 dní pred týždňom)." },
+  active: { name: "Aktívne minúty", short: "Aktivita", about: "Priemer z 5 najlepších ukončených dní. 100 % je tvoj bežný deň (medián za 28 dní pred týždňom)." },
+  sport: { name: "Šport", short: "Šport", about: "Aspoň jeden 20-minútový tréning za deň. Ráta sa najviac 5 dní." },
 };
 
 export const CROWN_LABELS: Record<Crown, string> = {

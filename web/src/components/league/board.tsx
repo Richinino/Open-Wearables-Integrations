@@ -8,11 +8,12 @@ import { flushSync } from "react-dom";
 import { prefersReducedMotion, useFirstTime } from "@/components/ui/motion";
 import { CROWN_KEYS, CROWN_LABELS, DISCIPLINE_LABELS, DISCIPLINE_TONE, displayName, playerById, type Crown, type League } from "@/lib/league";
 import {
-  BOARD_VIEWS, boardRows, boardSentence, crownHolders, crownMove, crownNews, holdersText, MAX_POINTS, weekRange, yesterdaysOrder,
+  BOARD_VIEWS, archiveSentence, personalAverage, boardRows, boardSentence, crownHolders, crownMove, crownNews, holdersText, MAX_POINTS, weekRange, yesterdaysOrder,
   type BoardRow, type BoardView, type CrownHolders, type CrownMove,
 } from "@/lib/league-view";
 import { flyCrown, giveWay, type Flight } from "./board-motion";
 import { CrownIcon, Crowns, Mark } from "./marks";
+import { Profile } from "./profile";
 import { RichText } from "./night";
 
 const CROWNS_KEY = "zdravie-liga:koruny";
@@ -45,12 +46,24 @@ function wornBy(league: League, player: string, pending: CrownMove | null): Crow
   return player === pending.from ? [...crowns, pending.crown] : crowns;
 }
 
-export function Board({ league }: { league: League }) {
-  const [view, setView] = useState<BoardView>("week");
-  const firstToday = useFirstTime(`liga-poradie:${league.today}`);
+interface BoardProps {
+  league: League;
+  live: League;
+  view: BoardView;
+  setView: (view: BoardView) => void;
+  older?: string;
+  newer?: string;
+  selectWeek: (start: string | null) => void;
+}
+
+export function Board({ league, live, view, setView, older, newer, selectWeek }: BoardProps) {
+  const archived = league !== live;
+  const [profile, setProfile] = useState<string | null>(null);
+  const firstToday = useFirstTime(`liga-poradie:${live.today}`) && !archived;
   const [phase, setPhase] = useState<"yesterday" | "today" | null>(() => (firstToday && yesterdaysOrder(league) && !prefersReducedMotion() ? "yesterday" : null));
   // The move waits in the old place until the board is on screen; `news` stays under it after.
   const [pending, setPending] = useState<CrownMove | null>(() => {
+    if (archived || view !== "week") return null;
     const before = readCrowns();
     return before ? crownMove(before, league, CROWN_KEYS) : null;
   });
@@ -80,7 +93,7 @@ export function Board({ league }: { league: League }) {
   useEffect(() => {
     const element = board.current;
     const { phase: opening, pending: move } = plan.current;
-    if (!element) return;
+    if (!element || archived) return;
     const play = async () => {
       const id = ++run.current;
       const stale = () => id !== run.current;
@@ -116,45 +129,68 @@ export function Board({ league }: { league: League }) {
       observer.disconnect();
       stop();
     };
-  }, [stop]);
+  }, [stop, archived]);
 
   // Seen crowns are remembered only after they were shown in their new place.
   useEffect(() => {
-    if (!pending) writeCrowns(league);
-  }, [league, pending]);
+    if (!archived && !pending) writeCrowns(league);
+  }, [league, pending, archived]);
 
   const rows = useMemo(() => boardRows(league, view), [league, view]);
   const order = (phase === "yesterday" && view === "week" && yesterdaysOrder(league)) || rows.map((row) => row.player);
   const tone = view === "week" ? "mix" : DISCIPLINE_TONE[view];
-  const sentence = news && view === "week" ? crownNews(league, news) : boardSentence(league, view);
+  const sentence = archived ? archiveSentence(league, view) : news && view === "week" ? crownNews(league, news) : boardSentence(league, view);
   const title = view === "week" ? "Týždeň" : DISCIPLINE_LABELS[view].name;
-  const about = view === "week" ? "Body zo šiestich disciplín, spánok má dvojitú váhu." : DISCIPLINE_LABELS[view].about;
+  const about = view === "week" ? "Najviac 27 bodov. Spánok má dvojitú váhu." : DISCIPLINE_LABELS[view].about;
+  const average = personalAverage(league, view);
+  const champion = league.players.filter((p) => p.crowns.includes("week")).map((p) => displayName(league, p.id));
+  const openProfile = (id: string) => {
+    show(view);
+    setProfile(id);
+  };
   const words = `${view}:${news?.crown ?? ""}`;
 
   return (
-    <section className="lg-stage" aria-labelledby="lg-board-title">
+    <section className="lg-stage" id="lg-board" tabIndex={-1} aria-labelledby="lg-board-title">
       <div>
         <div className="lg-stage-head">
           <h2 className="figure" id="lg-board-title"><span key={view} className="lg-swap">{title}</span></h2>
-          <p className="mono text-[12px] text-ink2">{weekRange(league.week.start, league.week.end)}</p>
+          <div className="lg-week-picker">
+            <button type="button" disabled={!older} aria-label="Starší týždeň" onClick={() => selectWeek(older!)}>‹</button>
+            <span aria-live="polite">
+              <strong>{weekRange(league.week.start, league.week.end)}</strong>
+              {archived ? "Uzavretý týždeň" : "Tento týždeň"}
+            </span>
+            <button type="button" disabled={!archived} aria-label="Novší týždeň" onClick={() => selectWeek(newer ?? null)}>›</button>
+            {archived && <button className="lg-return" type="button" onClick={() => selectWeek(null)}>Dnes</button>}
+          </div>
         </div>
         <p className="lg-stage-about"><span key={view} className="lg-swap">{about}</span></p>
+        <div className="lg-scoring">
+          {view === "week" ? (
+            champion.length > 0 && <span className="lg-champion"><CrownIcon crown="week" />{archived ? "Víťazstvo" : "Minulý týždeň"} · {champion.join(" a ")}</span>
+          ) : (
+            <span>1. / 2. / 3. miesto · <strong>{tone === "sleep" ? "6 / 4 / 2" : "3 / 2 / 1"} b</strong></span>
+          )}
+          {average && <span>{average}</span>}
+          {league.me && league.players.some((p) => p.id === league.me) && <button type="button" onClick={() => openProfile(league.me!)}>Moje body a porovnanie ›</button>}
+        </div>
       </div>
 
       <div>
-        <div className="lg-board" ref={board} data-tone={tone} data-intro={phase ?? undefined} aria-hidden="true">
-          <div className="lg-slots">
+        <div className="lg-board" ref={board} data-tone={tone} data-intro={phase ?? undefined}>
+          <div className="lg-slots" aria-hidden="true">
             {rows.map((row, slot) => <Slot key={slot} place={phase === "yesterday" ? slot + 1 : row.place} mine={order[slot] === league.me} />)}
           </div>
           <ul className="lg-rows">
-            {league.players.map((player, index) => {
+            {live.players.map((player, index) => {
               const row = rows.find((item) => item.player === player.id);
-              return row && <Row key={player.id} league={league} index={index} row={row} slot={order.indexOf(player.id)} view={view} slow={phase === "today"} crowns={wornBy(league, player.id, pending)} />;
+              return row && <Row key={player.id} league={league} index={index} row={row} open={openProfile} archived={archived} slot={order.indexOf(player.id)} view={view} slow={phase === "today"} crowns={wornBy(league, player.id, pending)} />;
             })}
           </ul>
           <div className="lg-fx" ref={layer} />
         </div>
-        <BoardTable league={league} rows={rows} title={title} about={about} />
+        <BoardTable league={league} archived={archived} rows={rows} title={title} about={about} />
       </div>
 
       <div className="lg-word" role="status">
@@ -176,6 +212,7 @@ export function Board({ league }: { league: League }) {
           </div>
         </div>
       </div>
+      {profile && playerById(league, profile) && <Profile league={league} player={profile} close={() => setProfile(null)} />}
     </section>
   );
 }
@@ -210,7 +247,7 @@ function Slot({ place, mine }: { place: number | null; mine: boolean }) {
   );
 }
 
-function Row({ league, index, row, slot, view, slow, crowns }: { league: League; index: number; row: BoardRow; slot: number; view: BoardView; slow: boolean; crowns: Crown[] }) {
+function Row({ league, index, row, slot, view, slow, crowns, open, archived }: { open: (id: string) => void; archived: boolean; league: League; index: number; row: BoardRow; slot: number; view: BoardView; slow: boolean; crowns: Crown[] }) {
   const ref = useRef<HTMLLIElement>(null);
   const last = useRef(slot);
   useLayoutEffect(() => {
@@ -221,13 +258,15 @@ function Row({ league, index, row, slot, view, slow, crowns }: { league: League;
   const week = view === "week";
   return (
     <li ref={ref} className="lg-row" data-player={row.player} data-me={row.player === league.me} style={vars({ "--slot": slot, "--delay": `${[0, 50, 90, 120][slot] ?? 140}ms` })}>
-      <div className="lg-row-in">
+      <button type="button" className="lg-open" onClick={() => open(row.player)} aria-label={`Detail a porovnanie · ${name}`} aria-haspopup="dialog" />
+      <div className="lg-row-in" aria-hidden="true">
         <div className="lg-l1">
           <div className="lg-who">
             <Mark index={index} />
             <span className="lg-name" data-long={name.length > 9 || undefined}>{name}</span>
+            {week && crowns.includes("week") && <span className="lg-gold" data-crown="week" title={archived ? "Víťaz týždňa" : CROWN_LABELS.week}><CrownIcon crown="week" /></span>}
             {!week && row.holder && <span key={view} className="lg-won lg-swap"><CrownIcon crown={view} /></span>}
-            {row.aside && <span key={row.aside} className="lg-was lg-swap">{row.aside}</span>}
+            {row.aside && <span key={row.aside} className="lg-was lg-swap" data-points={!week || undefined}>{row.aside}</span>}
           </div>
           <div className="lg-val">
             <span key={`${view}${row.number}`} className="lg-swap">{row.number}{row.unit && <small><span className="lg-short">{row.unitShort}</span><span className="lg-long">{row.unit}</span></small>}</span>
@@ -235,7 +274,7 @@ function Row({ league, index, row, slot, view, slow, crowns }: { league: League;
         </div>
         <div className="lg-l2">
           <div className="lg-sub">
-            {week ? <Crowns crowns={crowns} /> : <span key={view} className="lg-swap" style={{ gap: 10 }}><Days days={row.days} dots={view === "sport"} />{row.have && <span>{row.have}</span>}</span>}
+            {week ? <Crowns crowns={crowns.filter((c) => c !== "week")} /> : <span key={view} className="lg-swap" style={{ gap: 10 }}><Days days={row.days} dots={view === "sport"} />{row.have && <span className="lg-have">{row.have}</span>}</span>}
           </div>
           {row.gap && <div className="lg-diff"><span key={`${view}${row.gap}`} className="lg-swap">{row.gap}</span></div>}
         </div>
@@ -258,7 +297,7 @@ function Days({ days, dots }: { days: (number | null)[]; dots: boolean }) {
 }
 
 /** The same numbers as a real table for screen readers; the board above is decoration to them. */
-function BoardTable({ league, rows, title, about }: { league: League; rows: BoardRow[]; title: string; about: string }) {
+function BoardTable({ league, rows, title, about, archived }: { archived: boolean; league: League; rows: BoardRow[]; title: string; about: string }) {
   return (
     <div className="sr-only">
       <table>
@@ -269,9 +308,9 @@ function BoardTable({ league, rows, title, about }: { league: League; rows: Boar
             <tr key={row.player}>
               <td>{row.place === null ? "bez poradia" : `${row.place}.`}</td>
               <th scope="row">{displayName(league, row.player)}</th>
-              <td>{`${row.number} ${row.unit}`.trim()}{row.have && `, ráta sa ${row.have}`}</td>
+              <td>{`${row.number} ${row.unit}`.trim()}{row.aside && `, ${row.aside}`}{row.have && `, ráta sa ${row.have}`}</td>
               <td>{row.gap || "–"}</td>
-              <td>{(playerById(league, row.player)?.crowns ?? []).map((crown) => CROWN_LABELS[crown]).join(", ") || "žiadna"}</td>
+              <td>{(playerById(league, row.player)?.crowns ?? []).map((crown) => archived && crown === "week" ? "víťaz týždňa" : CROWN_LABELS[crown]).join(", ") || "žiadna"}</td>
             </tr>
           ))}
         </tbody>

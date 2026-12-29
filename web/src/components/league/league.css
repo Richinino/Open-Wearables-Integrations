@@ -2,9 +2,10 @@
  * The family league. Two ideas carry the page:
  *  - the night: your own sleep goal is the horizon, whoever reaches it rises and turns gold;
  *  - the board: the numerals of the places stay, people move between them.
- * Colours follow the site: violet = sleep, gold = movement and everything reached.
+ * Violet for sleep, turquoise for movement, coral for sport and gold for goals and champions.
  */
 :root {
+  --lg-move: #087e79; --lg-sport: #d54d40;
   --lg-sky-top: #e3e3f6; --lg-sky-low: #fbeed3;
   --lg-ground: #e9e8f8; --lg-ground-low: #f8f8fc;
   --lg-dawn: #f3c465; --lg-dawn-a: 0.75;
@@ -14,7 +15,7 @@
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --lg-sky-top: #0a0b14; --lg-sky-low: #1b1a37;
+    --lg-move: #52d8c6; --lg-sport: #ff8879; --lg-sky-top: #0a0b14; --lg-sky-low: #1b1a37;
     --lg-ground: #15152a; --lg-ground-low: #0f1017;
     --lg-dawn: #e9b44c; --lg-dawn-a: 0.42;
     --lg-gold-1: #f8d68c; --lg-gold-2: #dfa437; --lg-gold-cut: #7d5510; --lg-gold-rim: #f8d68c;
@@ -23,7 +24,7 @@
   }
 }
 :root[data-theme="dark"] {
-  --lg-sky-top: #0a0b14; --lg-sky-low: #1b1a37;
+  --lg-move: #52d8c6; --lg-sport: #ff8879; --lg-sky-top: #0a0b14; --lg-sky-low: #1b1a37;
   --lg-ground: #15152a; --lg-ground-low: #0f1017;
   --lg-dawn: #e9b44c; --lg-dawn-a: 0.42;
   --lg-gold-1: #f8d68c; --lg-gold-2: #dfa437; --lg-gold-cut: #7d5510; --lg-gold-rim: #f8d68c;
@@ -58,7 +59,14 @@
 .lg-ico .g { fill: var(--hue, currentColor); stroke: var(--hue, currentColor); stroke-width: 1; }
 .lg-ico .o { stroke: var(--hue, currentColor); }
 .lg-ico[data-tone="sleep"] { --hue: var(--sleep); }
-.lg-ico[data-tone="move"] { --hue: var(--accent); }
+.lg-ico[data-tone="move"] { --hue: var(--lg-move); }
+.lg-ico[data-tone="sport"] { --hue: var(--lg-sport); }
+.lg-ico[data-tone="gold"] { stroke: var(--lg-gold-rim); fill: url(#lg-champion); --hue: var(--lg-horizon); stroke-width: 1.15; }
+.lg-gold { flex: none; }
+.lg-gold .lg-ico { width: 30px; height: 30px; margin-top: -5px; filter: drop-shadow(0 2px 6px #ebae343d); }
+.lg-champion { color: var(--lg-gold-ink); display: inline-flex; gap: 6px; align-items: center; }
+.lg-champion .lg-ico { width: 20px; height: 20px; }
+@media (min-width: 640px) { .lg-gold .lg-ico { width: 42px; height: 42px; } }
 
 /* ------------------------------------------------------------------------- the night
    Everything is placed from five lengths. The horizon is a parabola, so a body at x (0..1)
@@ -147,7 +155,7 @@
    never move. .lg-rows are the people: a row knows only its slot number and the reorder is
    one CSS transition, so a tap in mid-flight simply retargets it. */
 .lg-stage { display: grid; grid-template-columns: minmax(0, 1fr); margin-block: 26px 12px; }
-.lg-stage > :not(.lg-keys) { margin-inline: 4px; }
+.lg-stage > div:not(.lg-keys) { margin-inline: 4px; }
 .lg-stage-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 14px; }
 .lg-stage-head h2 { font-size: 40px; white-space: nowrap; }
 .lg-stage-about { min-height: 40px; margin-top: 8px; font-size: 14px; color: var(--ink2); text-wrap: pretty; }
@@ -171,7 +179,7 @@
 .lg-l1 { height: calc(var(--value) * 0.9); }
 .lg-l2 { height: 24px; font-size: 13px; color: var(--ink2); }
 .lg-who { display: flex; align-items: center; gap: 9px; min-width: 0; }
-.lg-board .lg-name { position: relative; overflow: visible; font-size: var(--name); font-weight: 400; letter-spacing: -0.02em; line-height: 1.1; }
+.lg-board .lg-name { position: relative; overflow: hidden; font-size: var(--name); font-weight: 400; letter-spacing: -0.02em; line-height: 1.1; }
 .lg-board .lg-name[data-long] { font-size: calc(var(--name) * 0.8); overflow: hidden; }
 .lg-row[data-me="true"] .lg-name { font-weight: 700; }
 .lg-was { font-family: var(--font-mono); font-size: 12px; color: var(--ink2); white-space: nowrap; }
@@ -191,15 +199,18 @@
 .lg-measure { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; }
 .lg-measure > * { position: absolute; inset: 0; opacity: 0; transition: opacity 200ms ease, clip-path 420ms var(--ease-out); }
 .lg-measure .one { border-radius: 2px; background: var(--sleep); clip-path: inset(0 calc(100% - var(--v) * 100%) 0 0 round 2px); }
-.lg-board[data-tone="move"] .one { background: var(--accent); }
+.lg-board[data-tone="move"] .one { background: var(--lg-move); }
+.lg-board[data-tone="sport"] .one { background: var(--lg-sport); }
 .lg-measure .six { display: flex; gap: 2px; clip-path: inset(0); }
 .lg-measure .six i { height: 100%; border-radius: 1px; background: var(--sleep); width: calc(var(--p) * 100% - 2px); }
-.lg-measure .six i[data-tone="move"] { background: var(--accent); }
+.lg-measure .six i[data-tone="move"] { background: var(--lg-move); }
+.lg-measure .six i[data-tone="sport"] { background: var(--lg-sport); }
 .lg-board[data-tone="mix"] .six, .lg-board:not([data-tone="mix"]) .one { opacity: 1; }
 
 /* Monday to Sunday: columns for amounts, dots for "did / did not". */
 .lg-days { display: flex; align-items: flex-end; gap: 3px; height: 20px; color: var(--sleep); }
-.lg-board[data-tone="move"] .lg-days { color: var(--accent); }
+.lg-board[data-tone="move"] .lg-days { color: var(--lg-move); }
+.lg-board[data-tone="sport"] .lg-days { color: var(--lg-sport); }
 .lg-days i { width: 6px; border-radius: 2px 2px 1px 1px; background: currentColor; height: calc(var(--h) * 100%); }
 .lg-days i[data-off] { height: 2px; background: var(--line-strong); }
 .lg-days[data-dots] { align-items: center; gap: 4px; }
@@ -239,7 +250,7 @@ button.lg-key:active > * { transform: scale(0.97); }
 @media (hover: hover) and (pointer: fine) { button.lg-key:hover { background: color-mix(in oklab, var(--ink) 6%, transparent); } }
 
 /* A long name needs the room more than yesterday's place does. */
-@media (max-width: 639px) { .lg-name[data-long] ~ .lg-was { display: none; } }
+@media (max-width: 639px) { .lg-was:not([data-points]) { display: none; } }
 @media (max-width: 374px) {
   .lg-board { --num: 0.9; --rank-w: 52px; --name: 25px; --value: 35px; }
   .lg-key { padding: 0 9px; gap: 9px; }
@@ -265,7 +276,7 @@ button.lg-key:active > * { transform: scale(0.97); }
 }
 @media (min-width: 1000px) {
   .lg-stage { grid-template-columns: minmax(0, 1fr) 372px; column-gap: 56px; margin-block: 34px 16px; }
-  .lg-stage > :not(.lg-keys) { grid-column: 1; }
+  .lg-stage > div:not(.lg-keys) { grid-column: 1; }
   .lg-stage-head { justify-content: flex-start; gap: 22px; }
   .lg-board { --row-h: 134px; --rank-w: 116px; --name: 42px; --value: 66px; margin-top: 12px; }
   .lg-row-in { gap: 13px; }
@@ -302,21 +313,20 @@ button.lg-key:active > * { transform: scale(0.97); }
 .lg-fx > * { position: absolute; left: 0; top: 0; }
 .lg-fx .ring { border-radius: 50%; border: 1.5px solid var(--accent); }
 
-/* -------------------------------------------------------------------- family constellation */
+/* -------------------------------------------------------------------- family calendar */
 .lg-fam-fig { display: flex; align-items: baseline; gap: 10px; }
 .lg-fam-fig b { font-size: 60px; font-weight: 300; letter-spacing: -0.045em; line-height: 0.95; }
 .lg-fam-fig span { font-size: 15px; color: var(--ink2); }
-.lg-sky-map { display: flex; flex-direction: column; flex: 1; }
-.lg-const { position: relative; flex: 1 0 118px; max-height: 420px; }
-.lg-const > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: none; }
-.lg-const > svg path { stroke: var(--lg-horizon); stroke-width: 1.25; vector-effect: non-scaling-stroke; opacity: 0.7; }
-.lg-const > svg path.next { stroke: var(--ink2); stroke-dasharray: 3 5; }
-.lg-node { position: absolute; width: 30px; height: 30px; margin: -15px; }
-.lg-node svg { width: 30px; height: 30px; overflow: visible; }
-.lg-node .bg { fill: var(--surface); }
-.lg-node[data-next]::before { content: ""; position: absolute; inset: 5px; border-radius: 50%; border: 1.5px dashed var(--ink2); background: var(--surface); }
-.lg-weekdays { display: grid; grid-template-columns: repeat(7, 1fr); margin-top: 8px; text-align: center; font-size: 11px; color: var(--ink2); }
-.lg-weekdays .today { color: var(--ink); font-weight: 500; }
+.lg-family-progress { background: var(--track); border-radius: 6px; height: 7px; overflow: hidden; }
+.lg-family-progress i { display: block; height: 100%; transform-origin: left; background: linear-gradient(90deg, var(--lg-gold-2), var(--lg-gold-1)); border-radius: inherit; }
+.lg-calendar { flex: 1; display: grid; align-content: space-evenly; gap: 8px; }
+.lg-calendar > div { display: grid; grid-template-columns: minmax(0, 2.4fr) repeat(7, minmax(0, 1fr)); align-items: center; justify-items: center; }
+.lg-calendar .mono { font-size: 11px; color: var(--ink2); }
+.lg-calendar .today { color: var(--ink); font-weight: 700; }
+.lg-calendar strong { justify-self: start; max-width: 100%; font-size: 14px; }
+.lg-calendar svg { width: min(94%, 38px); filter: drop-shadow(0 1px 5px #edb6412e); }
+.lg-calendar i { display: block; width: min(60%, 22px); aspect-ratio: 1; border-radius: 100%; border: 1px solid var(--line-strong); }
+.lg-calendar i[data-future] { width: 5px; background: var(--line-strong); border: none; }
 .lg-chain { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 14px; color: var(--ink2); }
 .lg-chain strong { color: var(--ink); font-weight: 600; }
 .lg-chain svg { flex: none; height: 18px; fill: none; stroke: var(--accent); stroke-width: 1.75; }
@@ -327,7 +337,7 @@ button.lg-key:active > * { transform: scale(0.97); }
 .lg-steps .who { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 15px; }
 .lg-steps .v { font-size: 22px; letter-spacing: -0.02em; line-height: 1; }
 .lg-steps .b { grid-column: 1 / -1; height: 4px; border-radius: 2px; background: var(--track); overflow: hidden; }
-.lg-steps .b i { display: block; height: 100%; border-radius: 2px; background: var(--accent); }
+.lg-steps .b i { display: block; height: 100%; border-radius: 2px; background: var(--lg-move); }
 .lg-hist { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .lg-hist th, .lg-hist td { padding: 12px 4px; text-align: center; font-weight: 400; border-top: 1px solid var(--line); }
 .lg-hist thead th { border-top: 0; padding-top: 0; vertical-align: bottom; }
@@ -335,7 +345,7 @@ button.lg-key:active > * { transform: scale(0.97); }
 .lg-hist thead .lg-name { max-width: 100%; }
 .lg-hist th:first-child { width: 98px; text-align: left; font-size: 13px; letter-spacing: -0.01em; color: var(--ink2); padding-inline: 0; }
 .lg-hist .n { position: relative; display: inline-block; font-size: 24px; font-weight: 300; letter-spacing: -0.03em; line-height: 24px; color: var(--ink2); }
-.lg-hist .n[data-win] { color: var(--ink); padding-top: 6px; }
+.lg-hist .n[data-win] { color: var(--lg-gold-ink); font-weight: 500; padding-top: 6px; }
 .lg-hist .n svg { position: absolute; left: 50%; top: -8px; width: 18px; height: 12px; margin-left: -9px; fill: var(--accent); }
 .lg-more { border-top: 1px solid var(--line); }
 .lg-more summary { min-height: 52px; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 15px; font-weight: 600; cursor: pointer; list-style: none; border-radius: 10px; }
@@ -365,4 +375,92 @@ button.lg-key:active > * { transform: scale(0.97); }
   .lg-row, .lg-rank > span, .lg-measure > *, .lg-lit, .lg-more summary svg { transition: none !important; }
   .lg-swap { animation-name: lg-fade; }
   button.lg-key:active > * { transform: none; opacity: 0.7; }
+}
+
+/* Only the leaderboard travels in time. Keep the date next to its heading. */
+.lg-stage { scroll-margin-top: 88px; }
+.lg-stage:focus { outline: none; }
+.lg-stage-head { align-items: center; }
+.lg-week-picker { display: flex; align-items: center; gap: 4px; }
+.lg-week-picker span { display: grid; text-align: center; min-width: 106px; font-size: 11px; color: var(--ink2); }
+.lg-week-picker strong { color: var(--ink); font-size: 13px; font-weight: 600; }
+.lg-week-picker button, .lg-profile button { background: var(--surface-sunk); border-radius: 99px; height: 40px; min-width: 40px; font-size: 24px; }
+.lg-week-picker button:disabled { opacity: 0.3; cursor: default; }
+.lg-week-picker .lg-return { background: none; font-size: 13px; padding: 0 6px; }
+.lg-scoring { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; color: var(--ink2); font-size: 13px; }
+.lg-scoring button, .lg-hist button { font-weight: 600; color: var(--ink); }
+.lg-scoring button { min-height: 36px; }
+.lg-scoring strong { color: var(--ink); }
+.lg-hist tr { position: relative; }
+.lg-hist button { text-align: left; font-size: 12px; }
+.lg-hist button::after { content: ""; position: absolute; inset: 0; z-index: 1; border-radius: 10px; }
+.lg-hist button[aria-current] { color: var(--lg-gold-ink); }
+.lg-open { position: absolute; inset: 0; z-index: 1; border-radius: 12px; }
+.lg-open + div { transition: transform 160ms var(--ease-out); }
+.lg-open:active + div { transform: scale(0.985); }
+.lg-was[data-points] { font-weight: 600; color: var(--ink); }
+.lg-stage button:enabled, .lg-hist button { cursor: pointer; }
+.lg-week-picker button, .lg-profile button, .lg-scoring button { transition: transform 150ms var(--ease-out); }
+.lg-week-picker button:enabled:active, .lg-profile button:active, .lg-scoring button:active { transform: scale(0.96); }
+@media (hover: hover) and (pointer: fine) {
+  .lg-open:hover + div .lg-name, .lg-scoring button:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .lg-hist button:hover::after, .lg-week-picker button:enabled:hover, .lg-profile button:not([aria-pressed="true"]):hover { background: var(--surface-sunk); }
+}
+
+/* Narrow displays keep earned points and first-place gaps visible. */
+@media (max-width: 639px) {
+  .lg-l1, .lg-l2, .lg-who { gap: 6px; }
+  .lg-who .lg-mark { display: none; }
+  .lg-board:not([data-tone="mix"]) { --name: 23px; --value: 32px; }
+  .lg-board .lg-name { padding-bottom: 3px; }
+  .lg-won .lg-ico { width: 22px; height: 22px; }
+  .lg-have { display: none; }
+  .lg-l2 { font-size: 12px; }
+  .lg-crowns { gap: 2px; }
+  .lg-crowns .lg-ico { width: 19px; height: 19px; }
+  .lg-crowns[data-many] { gap: 0; }
+  .lg-crowns[data-many] .lg-ico { width: 16px; height: 16px; }
+  .lg-stage-head h2 { font-size: clamp(32px, 9.5vw, 40px); }
+  .lg-stage-head { row-gap: 10px; }
+}
+@media (max-width: 359px) {
+  .lg-crowns .lg-ico, .lg-crowns[data-many] .lg-ico { width: 14px; height: 14px; }
+  .lg-board:not([data-tone="mix"]) { --name: 20px; --value: 27px; }
+  .lg-won { display: none; }
+}
+
+/* A bottom sheet on phones, aligned to the right edge on larger screens. */
+html:has(.lg-profile[open]) { overflow: hidden; }
+.lg-profile { position: fixed; inset: auto 0 0; width: 100%; max-width: none; max-height: 92dvh; margin: 0; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 28px 28px 0 0; overscroll-behavior: contain; }
+.lg-profile::backdrop { background: rgb(0 0 0 / 36%); }
+.lg-profile > div { padding: 22px clamp(14px, 4vw, 28px) calc(24px + env(safe-area-inset-bottom)); }
+.lg-profile header, .lg-compare { display: flex; gap: 10px; align-items: center; }
+.lg-profile header { justify-content: space-between; }
+.lg-profile h2 { font-size: 34px; margin-top: 8px; overflow-wrap: anywhere; }
+.lg-compare { margin: 18px 0; flex-wrap: wrap; color: var(--ink2); font-size: 14px; }
+.lg-compare button { font-size: 14px; padding: 0 15px; color: var(--ink); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lg-compare button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+.lg-profile table { width: 100%; margin-bottom: 16px; table-layout: fixed; font-size: 14px; }
+.lg-profile th, .lg-profile td { text-align: right; padding: 9px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.lg-profile th { font-weight: 500; }
+.lg-profile th:first-child { width: 39%; text-align: left; }
+.lg-profile .lg-ico { display: inline-block; vertical-align: middle; width: 20px; height: 20px; margin-right: 7px; }
+.lg-profile thead th { vertical-align: bottom; }
+.lg-profile table strong { font-size: 17px; font-weight: 600; display: block; }
+.lg-profile table small { color: var(--ink2); display: block; font-size: 12px; }
+.lg-profile table span { display: block; font-size: 13px; font-weight: 600; }
+@media (max-width: 389px) { .lg-profile .lg-ico { display: none; } }
+@media (min-width: 640px) {
+  .lg-profile { inset: 0 18px 0 auto; margin: auto; width: 490px; border-radius: 28px; }
+  .lg-profile table { font-size: 16px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lg-profile[open] { transition: transform 280ms cubic-bezier(0.32, 0.72, 0, 1), opacity 180ms ease; }
+  @starting-style {
+    .lg-profile[open] { transform: translateY(36px); opacity: 0; }
+    @media (min-width: 640px) { .lg-profile[open] { transform: translateX(36px); } }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lg-stage button:active, .lg-open:active + div { transform: none !important; }
 }

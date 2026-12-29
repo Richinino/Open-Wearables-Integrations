@@ -2,7 +2,7 @@
 // name and in the constellation) and one crown whose middle point is its discipline.
 
 import type { ReactNode } from "react";
-import { CROWN_KEYS, CROWN_LABELS, type Crown, type League } from "@/lib/league";
+import { CROWN_KEYS, CROWN_LABELS, DISCIPLINE_TONE, type Crown, type League } from "@/lib/league";
 
 /**
  * Gradients the drawings point to. Once per page and never inside a hidden element: a gradient
@@ -13,6 +13,9 @@ export function LeagueDefs() {
   return (
     <svg width="0" height="0" style={{ position: "absolute" }} aria-hidden="true" focusable="false">
       <defs>
+        <linearGradient id="lg-champion" x1="0" y1="0" x2="0.8" y2="1">
+          <stop stopColor="#f4b52a" /><stop offset="0.38" stopColor="#ffe99c" /><stop offset="0.62" stopColor="#f4b52a" /><stop offset="1" stopColor="#d6870a" />
+        </linearGradient>
         <linearGradient id="lg-gold" x1="0" y1="0" x2="0" y2="1">{stop(0, "--lg-gold-1")}{stop(1, "--lg-gold-2")}</linearGradient>
         <linearGradient id="lg-violet" x1="0" y1="0" x2="0" y2="1">{stop(0, "--lg-night-1")}{stop(1, "--lg-night-2")}</linearGradient>
         <linearGradient id="lg-horizon" x1="0" y1="0" x2="1" y2="0">{stop(0, "--lg-horizon", 0.35)}{stop(0.5, "--lg-horizon")}{stop(1, "--lg-horizon", 0.35)}</linearGradient>
@@ -86,7 +89,7 @@ const POINTS: Record<Crown, ReactNode> = {
   sport: <path className="o" d="M9.300 5h5.400M8.900 2.200v5.600M15.100 2.200v5.600M6.500 3.600v2.800M17.500 3.600v2.800" />,
   most_steps: <path className="g" d="M7.900 4.700C7.300 2.300 7.900 0 9.400 0s2.200 2.200 1.500 4.500Zm.3 1.400 2.400-.2c.1 1.200-.3 1.900-1.200 1.900S8.200 7 8.200 6.100ZM13.100 6.300c-.6-2.400 0-4.700 1.500-4.700s2.200 2.200 1.500 4.500Zm.3 1.400 2.400-.2c.1 1.200-.3 1.900-1.200 1.900s-1.200-.8-1.200-1.700Z" />,
 };
-const TONES: Record<Crown, "sleep" | "move" | undefined> = { week: undefined, duration: "sleep", regularity: "sleep", score: "sleep", steps: "move", active: "move", sport: "move", most_steps: "move" };
+const TONES = { ...DISCIPLINE_TONE, week: "gold", most_steps: "move" };
 
 export function CrownIcon({ crown }: { crown: Crown }) {
   return (

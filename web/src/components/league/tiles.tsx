@@ -8,58 +8,30 @@ import { count, familyAlt, familyText, namesOf, outOf, weekRange } from "@/lib/l
 import { CrownIcon, Mark, Planet, playerIndex } from "./marks";
 
 const WEEKDAYS = ["po", "ut", "st", "št", "pi", "so", "ne"];
-const HEIGHT = 118;
-const WOBBLE = [5, -6, 4, -4, 6, -5, 3];
-
-interface Point { x: number; y: number; index: number }
-
-/** Nights in goal as stars from Monday to Sunday, and where the missing ones could still go. */
-function constellation(league: League): { done: Point[]; next: Point[] } {
-  const people = league.players.length;
-  const x = (day: number) => ((day + 0.5) / 7) * 100;
-  const y = (day: number, index: number) => Math.round(18 + (people < 2 ? 41 : (index * 82) / (people - 1)) + WOBBLE[day] * (index % 2 ? -1 : 1) * (people > 3 ? 0.4 : 1));
-  const done = league.family.nights.flatMap((night) => {
-    const day = weekdayIndex(night.day);
-    return night.met.map((id) => playerIndex(league, id)).filter((index) => index >= 0)
-      .sort((a, b) => (day % 2 ? b - a : a - b)).map((index) => ({ x: x(day), y: y(day, index), index }));
-  });
-  const last = league.family.nights.at(-1);
-  const next: Point[] = [];
-  let left = Math.max(0, league.family.target - league.family.done);
-  for (let day = last ? weekdayIndex(last.day) + 1 : league.week.day - 1; day < 7 && left > 0; day++) {
-    const take = Math.min(people, Math.ceil(left / (7 - day)));
-    for (let index = 0; index < take; index++) next.push({ x: x(day), y: y(day, (index + day) % people), index });
-    left -= take;
-  }
-  return { done, next };
-}
-
-const wire = (points: Point[]) => points.map((point, index) => `${index ? "L" : "M"}${point.x.toFixed(2)} ${point.y}`).join("");
-const at = (point: Point) => ({ left: `${point.x}%`, top: `${(point.y / HEIGHT) * 100}%` });
-
 export function FamilyTile({ league }: { league: League }) {
   const { done, target, streak } = league.family;
-  const stars = constellation(league);
+  const nights = new Map(league.family.nights.map((night) => [weekdayIndex(night.day), night.met]));
   return (
     <TileShell className="lg-tile">
-      <div className="lg-tile-head"><h2 className="eyebrow">Rodinný cieľ</h2><p className="lg-aside">noc aspoň na 90 % cieľa</p></div>
+      <div className="lg-tile-head"><h2 className="eyebrow">Rodinný cieľ</h2><p className="lg-aside">tento týždeň</p></div>
       <p className="lg-fam-fig"><b className="tabular">{done}</b><span>{outOf(target)} {plural(target, "noci", "nocí", "nocí")} v cieli</span></p>
-      <div className="lg-sky-map">
-        <div className="lg-const" role="img" aria-label={familyAlt(league)}>
-          <svg viewBox={`0 0 100 ${HEIGHT}`} preserveAspectRatio="none" aria-hidden="true">
-            {stars.done.length > 1 && <path d={wire(stars.done)} />}
-            {stars.next.length > 0 && <path className="next" d={wire([...stars.done.slice(-1), ...stars.next])} />}
-          </svg>
-          {stars.done.map((point) => (
-            <span key={`${point.x}-${point.index}`} className="lg-node" style={at(point)}>
-              <svg viewBox="0 0 48 48" aria-hidden="true"><circle className="bg" cx="24" cy="24" r="20" /><Planet index={point.index} gold /></svg>
-            </span>
-          ))}
-          {stars.next.map((point) => <span key={`${point.x}-${point.index}`} className="lg-node" data-next style={at(point)} />)}
+      <div className="lg-family-progress" aria-hidden="true"><i style={{ transform: `scaleX(${Math.min(1, done / Math.max(1, target))})` }} /></div>
+      <p className="lg-hint">Za každého, kto dosiahne aspoň <strong>90 % svojho spánkového cieľa</strong>, svieti jedna planétka. {league.players.length === 3 && "Za jedinú noc tak môžete spolu získať tri."}</p>
+      <div className="lg-calendar" role="img" aria-label={familyAlt(league)}>
+        <div className="mono">
+          <span />
+          {WEEKDAYS.map((day, i) => <span key={day} className={i === league.week.day - 1 ? "today" : undefined}>{day}</span>)}
         </div>
-        <div className="lg-weekdays mono" aria-hidden="true">
-          {WEEKDAYS.map((day, index) => <span key={day} className={index === league.week.day - 1 ? "today" : undefined}>{day}</span>)}
-        </div>
+        {league.players.map((person, index) => (
+          <div key={person.id}>
+            <strong className="lg-name">{displayName(league, person.id)}</strong>
+            {WEEKDAYS.map((day, i) => (
+              nights.get(i)?.includes(person.id)
+                ? <svg viewBox="0 0 48 48" key={day} aria-hidden="true"><Planet index={index} gold /></svg>
+                : <i key={day} data-future={i >= league.week.day || undefined} />
+            ))}
+          </div>
+        ))}
       </div>
       <p className="lg-hint">{familyText(league)}</p>
       <div className="lg-chain"><span>Rodinná reťaz: <strong>{streak ? count(streak, "week") : "začína sa teraz"}</strong></span><Chain links={Math.min(streak, 8)} /></div>
@@ -82,7 +54,7 @@ export function StepsTile({ league }: { league: League }) {
   const top = Math.max(1, ...rows.map((row) => row.average));
   return (
     <TileShell className="lg-tile">
-      <div className="lg-tile-head"><h2 className="eyebrow">Najviac krokov</h2><p className="lg-aside">koruna bez bodov</p></div>
+      <div className="lg-tile-head"><h2 className="eyebrow">Najviac krokov</h2><p className="lg-aside">tento týždeň · bez bodov</p></div>
       {rows.length > 0 ? (
         <>
           <ol className="lg-steps">
@@ -107,7 +79,7 @@ export function StepsTile({ league }: { league: League }) {
   );
 }
 
-export function HistoryTile({ league }: { league: League }) {
+export function HistoryTile({ league, openWeek, selected }: { league: League; openWeek: (start: string) => void; selected?: string }) {
   const hidden = league.history.some((week) => week.rows.some((row) => row.player === null));
   const columns = [...league.players.map((player) => player.id), ...(hidden ? [null] : [])];
   return (
@@ -123,8 +95,14 @@ export function HistoryTile({ league }: { league: League }) {
           </thead>
           <tbody>
             {league.history.map((week) => (
-              <tr key={week.start}>
-                <th scope="row">{weekRange(week.start, week.end)}</th>
+              <tr key={week.start} data-active={selected === week.start || undefined}>
+                <th scope="row">
+                  {week.disciplines?.length && week.standings?.length ? (
+                    <button type="button" onClick={() => openWeek(week.start)} aria-current={selected === week.start ? "true" : undefined}>
+                      {weekRange(week.start, week.end)} ›
+                    </button>
+                  ) : weekRange(week.start, week.end)}
+                </th>
                 {columns.map((id) => {
                   const row = week.rows.find((item) => item.player === id);
                   const won = id !== null && week.winners.includes(id);
@@ -165,14 +143,18 @@ export function RulesTile() {
       <div>
         <More title="Ako sa rátajú body">
           <li>V každej disciplíne dostane prvý <strong>3 body</strong>, druhý 2 a tretí 1. Spánok sa ráta dvakrát.</li>
-          <li>Ráta sa <strong>5 najlepších</strong> nocí a dní. Jedna slabá noc nič nepokazí.</li>
+          <li>Pri dĺžke a skóre spánku, krokoch a aktivite sa ráta <strong>5 najlepších</strong> nocí alebo dní. Počas týždňa je poradie priebežné. Pri uzávierke treba všetkých päť.</li>
           <li>V dĺžke spánku má zlato každý, kto splní svoj cieľ. Spať dlhšie než cieľ nič nepridá.</li>
-          <li>Kroky a aktívne minúty sa porovnávajú s <strong>vlastným bežným dňom</strong>, nie medzi sebou.</li>
+          <li>Kroky a aktívne minúty porovnávame s <strong>vlastným bežným dňom</strong> za 28 dní pred týždňom. Treba aspoň 7 dní s hodinkami. Pri 120 % ide o výkon o pätinu nad vlastným základom.</li>
+          <li>Rozdiel medzi 120 % a 110 % je 10 percentuálnych bodov (p. b.).</li>
+          <li>Pravidelnosť porovnáva spánok v rovnakú minútu počas susedných dní v posledných 8 dňoch. Potrebujeme aspoň 4 takéto dvojice dní.</li>
+          <li>V športe sa ráta najviac 5 dní s aspoň jedným tréningom dlhým 20 minút.</li>
           <li>Týždeň sa uzavrie v pondelok o 12:00.</li>
         </More>
         <More title="Čo je rodinný cieľ">
-          <li>Každá noc aspoň na 90 % vlastného cieľa rozsvieti <strong>hviezdu</strong>. Je jedno, komu patrí.</li>
-          <li>Keď ich je za týždeň dosť, reťaz sa predĺži. Ďalší cieľ je potom o jednu noc vyšší.</li>
+          <li>Sčítame noci všetkých hráčov, ktorí splnili aspoň 90 % svojho cieľa. Traja hráči môžu za týždeň získať až 21 nocí.</li>
+          <li>Na začiatku rátame 2,7 noci na hráča a výsledok zaokrúhlime. Pri troch ľuďoch je to <strong>8 nocí</strong>.</li>
+          <li>Po úspešnom týždni sa reťaz predĺži a cieľ stúpne o jednu noc. Inak klesne o jednu, najmenej na 5.</li>
         </More>
         <More title="Čo o tebe vidia ostatní">
           <li><strong>Vidia:</strong> dĺžku a skóre noci, pravidelnosť, kroky, aktívne minúty, dni so športom, body a koruny.</li>
