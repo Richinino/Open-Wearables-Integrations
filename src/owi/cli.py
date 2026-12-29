@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from owi import entries, health, inbox, samsung_scores, scoring, tuning, users
+from owi import entries, health, inbox, league, samsung_scores, scoring, tuning, users
 from owi.accounts import Account, AccountError, Accounts, OwUser
 from owi.calibration import (
     FIT_WINDOW_DAYS,
@@ -32,6 +32,7 @@ from owi.client import OWClient, OWError, summary_pairs
 from owi.config import Settings, load_settings
 from owi.days import day_window, today
 from owi.entries import Entry
+from owi.league_store import MODES, ON, LeagueStore, league_path
 from owi.models import (
     DEFAULT_MAX_HR,
     HEART_RATE,
@@ -403,7 +404,11 @@ def _tune(settings: Settings, now: datetime) -> None:
 
 def _ensure_entries_dir(settings: Settings) -> None:
     """The api container mounts these folders for writing; Docker needs them to exist."""
-    for folder in (settings.entries_path.parent, settings.accounts_path.parent):
+    for folder in (
+        settings.entries_path.parent,
+        settings.accounts_path.parent,
+        league_path(settings.data_dir).parent,
+    ):
         try:
             folder.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
@@ -734,6 +739,10 @@ def _sync_accounts(settings: Settings, days: list[date], now: datetime) -> bool:
                 _problem(f"účet {account.id}", exc)
                 ok = False
         try:
+            league.update(settings.data_dir, accounts.all(), settings.timezone, now)
+        except Exception as exc:  # a game must not make the sync look broken
+            _problem("liga", exc)
+        try:
             _delete_queued_folders(settings, accounts)
         except Exception as exc:
             _problem("mazanie priečinkov", exc)
@@ -1040,6 +1049,41 @@ def _cmd_accounts_list(args: argparse.Namespace, settings: Settings) -> int:
     return 0
 
 
+def _cmd_league_mode(args: argparse.Namespace, settings: Settings) -> int:
+    LeagueStore(league_path(settings.data_dir)).set_mode(args.mode)
+    print(f"režim ligy: {args.mode}")
+    if args.mode == ON:
+        print("pozor: zapájanie ešte neexistuje, takže nikto nehrá a nikto ligu nevidí")
+    return 0
+
+
+def _cmd_league_reset(args: argparse.Namespace, settings: Settings) -> int:
+    if not args.yes:
+        print(
+            "zmaže všetky týždne, koruny a rodinný cieľ; potvrď prepínačom --yes", file=sys.stderr
+        )
+        return 1
+    LeagueStore(league_path(settings.data_dir)).reset()
+    print("liga začína odznova")
+    return 0
+
+
+def _cmd_league_show(args: argparse.Namespace, settings: Settings) -> int:
+    found = []
+    if settings.accounts_path.is_file():
+        with Accounts(settings.accounts_path) as accounts:
+            found = accounts.all()
+    viewer = next((account for account in found if account.id == args.viewer), None)
+    if viewer is None:
+        raise AccountError("account_not_found")
+    body = league.view(settings.data_dir, viewer, found, settings.timezone, _now())
+    if body is None:
+        print("tento účet ligu nevidí", file=sys.stderr)
+        return 1
+    print(json.dumps(body, ensure_ascii=False, indent=2))
+    return 0
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="owi", description="Denné metriky z Open Wearables")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -1098,6 +1142,19 @@ def _parser() -> argparse.ArgumentParser:
     create_admin.set_defaults(run=_cmd_accounts_create_admin)
     list_accounts = account_actions.add_parser("list", help="vypíše účty bez prihlasovacích údajov")
     list_accounts.set_defaults(run=_cmd_accounts_list)
+
+    league_commands = commands.add_parser("league", help="rodinná liga")
+    league_actions = league_commands.add_subparsers(dest="action", required=True)
+    mode = league_actions.add_parser("mode", help="vypne ligu, spustí skúšku alebo ju zapne")
+    mode.add_argument("mode", choices=MODES)
+    mode.set_defaults(run=_cmd_league_mode)
+    reset = league_actions.add_parser("reset", help="zmaže týždne, koruny a rodinný cieľ")
+    reset.add_argument("--yes", action="store_true", help="naozaj zmazať")
+    reset.set_defaults(run=_cmd_league_reset)
+    show = league_actions.add_parser("show", help="vypíše ligu tak, ako ju dostane web")
+    # Not `account`: that one asks for a paired account's settings (_command_settings).
+    show.add_argument("--account", dest="viewer", required=True, help="ID účtu, ktorý sa pozerá")
+    show.set_defaults(run=_cmd_league_show)
 
     serve = commands.add_parser(
         "serve", help="sprístupní uložené dni cez HTTP a prijíma zápisy zo Samsung Health"
