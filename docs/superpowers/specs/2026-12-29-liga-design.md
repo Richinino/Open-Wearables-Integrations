@@ -142,7 +142,7 @@ Medián namiesto priemeru; rodinný cieľ namiesto „všetci traja každú noc�
 
 Prvý súťažný týždeň sa začína v najbližší pondelok, keď sú zapojení aspoň dvaja. Cieľ je 4. januára 2027 s poradím, bodmi, korunami a súhlasom; upozornenia a achievementy smú prísť počas prvého týždňa. Ak sa to nestihne, začne sa o týždeň neskôr, nie spätne. 
 
-**Skúšobná fáza do 4. januára 2027:** Ligu vidí len admin (Richard) na svojom účte, na skutočných dátach všetkých spárovaných účtov. Ostatní nevidia stránku, dlaždicu ani ponuku zapojiť sa, a nič im nechodí. Server to vynucuje sám (režim `off` | `preview` | `on`), nielen skrytím v menu. Skúšobné koruny, achievementy a týždne sa pri ostrom štarte zmažú. Prepnutie na `on` pre všetkých až na výslovný pokyn používateľa; aj potom sa každý zapája sám.
+**Skúšobná fáza do 4. januára 2027:** Ligu vidí len admin na svojom účte, na skutočných dátach všetkých spárovaných účtov. Ostatní nevidia stránku, dlaždicu ani ponuku zapojiť sa, a nič im nechodí. Server to vynucuje sám (režim `off` | `preview` | `on`), nielen skrytím v menu. Skúšobné koruny, achievementy a týždne sa pri ostrom štarte zmažú. Prepnutie na `on` pre všetkých až na výslovný pokyn používateľa; aj potom sa každý zapája sám.
 
 ## Na staviteľa
 
