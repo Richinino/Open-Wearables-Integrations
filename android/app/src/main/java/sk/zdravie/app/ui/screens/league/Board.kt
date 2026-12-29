@@ -106,6 +106,7 @@ import sk.zdravie.app.model.League
 import sk.zdravie.app.ui.components.SeenOnce
 import sk.zdravie.app.ui.components.ZMotion
 import sk.zdravie.app.ui.components.pressScale
+import sk.zdravie.app.ui.components.pressClickable
 import sk.zdravie.app.ui.components.rememberReducedMotion
 import sk.zdravie.app.ui.screens.today.mono
 import sk.zdravie.app.ui.screens.today.urbanist
@@ -140,16 +141,17 @@ private class Flight(val move: CrownMove, val from: Offset, val to: Offset)
 
 /** What the board shows and what plays on it. A tap ends whatever is playing: the board lands, then changes. */
 @Stable
-private class BoardState(league: League, private val scope: CoroutineScope, private val reduced: Boolean) {
-    var view by mutableStateOf<Discipline?>(null)
+private class BoardState(league: League, private val scope: CoroutineScope, private val reduced: Boolean, initialView: Discipline?) {
+    var view by mutableStateOf(initialView)
         private set
     var opening by mutableStateOf(
-        Opening.YESTERDAY.takeIf { LeagueView.yesterdaysOrder(league) != null && !reduced && SeenOnce.first("liga-poradie:${league.today}") },
+        Opening.YESTERDAY.takeIf { !league.archived && initialView == null && LeagueView.yesterdaysOrder(league) != null && !reduced && SeenOnce.first("liga-poradie:${league.today}") },
     )
         private set
     /** A move that was not shown yet: the crown still waits in its old place. */
-    var pending by mutableStateOf(SeenCrowns.before(league)?.let { LeagueView.crownMove(it, league) })
+    var pending by mutableStateOf(if (league.archived || initialView != null) null else SeenCrowns.before(league)?.let { LeagueView.crownMove(it, league) })
         private set
+    var profile by mutableStateOf<String?>(null)
     /** The crown that is in the air and must not be seen by its new name yet. */
     var arriving by mutableStateOf<CrownMove?>(null)
         private set
@@ -243,12 +245,13 @@ private fun boardSize(wide: Boolean): BoardSize = with(LocalDensity.current) {
 }
 
 @Composable
-internal fun Board(league: League, modifier: Modifier = Modifier) {
+internal fun Board(league: League, selected: Discipline?, onSelect: (Discipline?) -> Unit, modifier: Modifier = Modifier) {
     val t = LocalZTokens.current
     val reduced = rememberReducedMotion()
     val scope = rememberCoroutineScope()
-    val state = remember(league) { BoardState(league, scope, reduced) }
-    LaunchedEffect(league, state.pending) { if (state.pending == null) SeenCrowns.remember(league) }
+    val state = remember(league) { BoardState(league, scope, reduced, selected?.takeIf { LeagueView.tableOf(league, it) != null }) }
+    state.profile?.let { player -> PlayerSheet(league, player) { state.profile = null } }
+    LaunchedEffect(league, state.pending) { if (!league.archived && state.pending == null) SeenCrowns.remember(league) }
     val view = state.view
     val rows = remember(league, view) { LeagueView.boardRows(league, view) }
     val news = state.news?.takeIf { view == null }
@@ -263,10 +266,18 @@ internal fun Board(league: League, modifier: Modifier = Modifier) {
                     style = urbanist(40.sp, FontWeight.Light, -0.03f, line = 1.1f).copy(color = t.ink),
                     maxLines = 1, softWrap = false, autoSize = TextAutoSize.StepBased(minFontSize = 22.sp, maxFontSize = 40.sp, stepSize = 1.sp),
                 )
-                Text(LeagueView.weekRange(league.weekStart, league.weekEnd), style = mono(12.sp), color = t.ink2, maxLines = 1, modifier = Modifier.alignByBaseline())
+                if (view == null) {
+                    val winners = league.players.filter { Crown.WEEK in it.crowns }.map { it.id }
+                    if (winners.isNotEmpty()) {
+                        Column(Modifier.weight(1f).align(Alignment.CenterVertically), horizontalAlignment = Alignment.End) {
+                            Text(if (league.archived) "Víťazstvo" else "Minulý týždeň", style = AsideStyle, color = t.ink2)
+                            Text(LeagueView.namesOf(league, winners), style = urbanist(15.sp, FontWeight.Bold), color = leagueColors(t).goldInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
             }
             Text(
-                view?.about ?: "Body zo šiestich disciplín, spánok má dvojitú váhu.",
+                if (league.archived && league.disciplines.isEmpty()) "Konečné poradie" else LeagueView.about(league, view),
                 style = urbanist(14.sp, line = 1.42f), color = t.ink2, minLines = 2, modifier = Modifier.padding(top = 6.dp).swapIn(view, reduced),
             )
         }
@@ -280,7 +291,7 @@ internal fun Board(league: League, modifier: Modifier = Modifier) {
                 Text(sentence.way, style = urbanist(15.sp, line = 1.4f), color = t.ink2, modifier = Modifier.padding(top = 6.dp).swapIn(said, reduced))
             }
         }
-        Keys(league, view, state::show)
+        if (league.disciplines.isNotEmpty()) Keys(league, view) { state.show(it); onSelect(it) }
     }
 }
 
@@ -379,6 +390,10 @@ private fun Person(league: League, state: BoardState, row: BoardRow, index: Int,
                 alpha = dim.value
             }
             .drawBehind { measure(t, row, view, one, six, weekly) }
+            .then(if (league.disciplines.isEmpty()) Modifier else Modifier.pressClickable(onClickLabel = "Porovnať výsledky") {
+                state.show(view)
+                state.profile = row.player
+            })
             .testTag("league-row-${row.player}")
             .clearAndSetSemantics {
                 contentDescription = spoken(league, row, view)
@@ -395,14 +410,17 @@ private fun Person(league: League, state: BoardState, row: BoardRow, index: Int,
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Mark(index, side = size.mark)
+                    if (view == null) Mark(index, side = size.mark)
                     Text(
                         name, style = urbanist(if (long) size.name * 0.8f else size.name, if (mine) FontWeight.Bold else FontWeight.Normal, -0.02f, line = 1.1f),
                         color = t.ink, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
                     )
+                    if (view == null && Crown.WEEK in state.crownsOf(league, row.player)) {
+                        WornCrown(state, row.player, Crown.WEEK, 29.dp)
+                    }
                     if (view != null && row.holder) CrownIcon(Crown.of(view), size.mark + 2.dp, Modifier.swapIn(view, reduced))
                     // A long name or large text needs the room more than yesterday's place does.
-                    if (row.aside.isNotEmpty() && (view != null || (!long && LocalDensity.current.fontScale <= 1.3f))) {
+                    if (row.aside.isNotEmpty() && (view != null || (!long && Crown.WEEK !in state.crownsOf(league, row.player) && LocalDensity.current.fontScale <= 1.3f))) {
                         Text(row.aside, style = mono(12.sp), color = t.ink2, maxLines = 1, softWrap = false, modifier = Modifier.alpha(told).swapIn(row.aside, reduced))
                     }
                 }
@@ -418,7 +436,7 @@ private fun Person(league: League, state: BoardState, row: BoardRow, index: Int,
             Row(Modifier.fillMaxWidth().heightIn(min = 24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (view == null) Crowns(league, state, row.player)
                 else {
-                    val color = if (view.sleep) t.sleep else t.accent
+                    val color = crownHue(t, Crown.of(view))
                     Row(Modifier.swapIn(view, reduced), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (row.days.isNotEmpty()) Days(row.days, dots = view == Discipline.SPORT, color)
                         if (row.have.isNotEmpty() && LocalDensity.current.fontScale <= 1.3f) Text(row.have, style = urbanist(13.sp).copy(fontFeatureSettings = "tnum"), color = t.ink2, maxLines = 1, softWrap = false)
@@ -438,14 +456,14 @@ private fun Person(league: League, state: BoardState, row: BoardRow, index: Int,
 private fun DrawScope.measure(t: ZTokens, row: BoardRow, view: Discipline?, one: Float, six: Float, weekly: Float) {
     val tall = 3.dp.toPx()
     val top = size.height - tall
-    if (weekly < 1f && view != null) drawRoundRect(if (view.sleep) t.sleep else t.accent, Offset(0f, top), Size(size.width * one, tall), CornerRadius(tall / 2), alpha = 1 - weekly)
+    if (weekly < 1f && view != null) drawRoundRect(crownHue(t, Crown.of(view)), Offset(0f, top), Size(size.width * one, tall), CornerRadius(tall / 2), alpha = 1 - weekly)
     if (weekly > 0f) {
         val gap = 2.dp.toPx()
         var x = 0f
         for (part in row.parts) {
             val wide = size.width * part.points / LeagueView.MAX_POINTS
             val end = min(x + wide, size.width * six * row.measure.toFloat())
-            if (end - gap > x) drawRoundRect(if (part.key.sleep) t.sleep else t.accent, Offset(x, top), Size(end - gap - x, tall), CornerRadius(1.dp.toPx()), alpha = weekly)
+            if (end - gap > x) drawRoundRect(crownHue(t, Crown.of(part.key)), Offset(x, top), Size(end - gap - x, tall), CornerRadius(1.dp.toPx()), alpha = weekly)
             x += wide
         }
     }
@@ -455,38 +473,42 @@ private fun spoken(league: League, row: BoardRow, view: Discipline?): String = b
     append(if (row.place == null) "Bez poradia" else "${row.place}. miesto")
     append(", ${league.displayName(row.player)}, ")
     append(if (view == null) LeagueView.count(row.number.toIntOrNull() ?: 0, LeagueView.Form.POINT) else "${row.number} ${row.unit}".trim())
+    if (view != null) append(", ${row.aside}")
     if (row.have.isNotEmpty()) append(", ráta sa ${row.have}")
     if (row.gap.isNotEmpty()) append(", ${row.gap}")
     val crowns = league.player(row.player)?.crowns.orEmpty()
-    if (view == null && crowns.isNotEmpty()) append(". ${crowns.joinToString(", ") { it.label }}")
+    if (view == null && crowns.isNotEmpty()) append(". ${crowns.joinToString(", ") { if (league.archived && it == Crown.WEEK) "víťaz týždňa" else it.label }}")
     if (view != null && row.holder) append(". ${Crown.of(view).label}")
 }
 
 /** Everything a person wears now, always in the same order. */
 @Composable
 private fun Crowns(league: League, state: BoardState, player: String) {
-    val worn = state.crownsOf(league, player)
+    val worn = state.crownsOf(league, player) - Crown.WEEK
     val many = worn.size > 5
     Row(horizontalArrangement = Arrangement.spacedBy(if (many) 2.dp else 5.dp), verticalAlignment = Alignment.CenterVertically) {
-        for (crown in worn) key(crown) {
-            val hidden = state.arriving?.let { it.to == player && it.crown == crown } == true
-            val landed = state.landed?.let { it.to == player && it.crown == crown } == true
-            val ring = LocalZTokens.current.accent
-            CrownIcon(crown, if (many) 18.dp else 22.dp, Modifier
-                .onGloballyPositioned { state.places[player to crown] = it }
-                .drawBehind {
-                    if (!landed) return@drawBehind
-                    val out = ZMotion.EaseOut.transform(state.landing.value)
-                    drawCircle(ring, size.width / 2 * (0.7f + 1.9f * out), alpha = 0.9f * (1 - out), style = Stroke(1.5.dp.toPx()))
-                }
-                .graphicsLayer {
-                    alpha = if (hidden) 0f else 1f
-                    val bump = if (!landed) 1f else step(state.landing.value, 0, 1).let { if (it < 0.26f) 1.25f - 0.31f * it / 0.26f else if (it < 0.52f) 0.94f + 0.06f * (it - 0.26f) / 0.26f else 1f }
-                    scaleX = bump
-                    scaleY = bump
-                })
-        }
+        for (crown in worn) key(crown) { WornCrown(state, player, crown, if (many) 18.dp else 22.dp) }
     }
+}
+
+@Composable
+private fun WornCrown(state: BoardState, player: String, crown: Crown, side: Dp) {
+    val hidden = state.arriving?.let { it.to == player && it.crown == crown } == true
+    val landed = state.landed?.let { it.to == player && it.crown == crown } == true
+    val ring = crownHue(LocalZTokens.current, crown)
+    CrownIcon(crown, side, Modifier
+        .onGloballyPositioned { state.places[player to crown] = it }
+        .drawBehind {
+            if (!landed) return@drawBehind
+            val out = ZMotion.EaseOut.transform(state.landing.value)
+            drawCircle(ring, size.width / 2 * (0.7f + 1.9f * out), alpha = 0.9f * (1 - out), style = Stroke(1.5.dp.toPx()))
+        }
+        .graphicsLayer {
+            alpha = if (hidden) 0f else 1f
+            val bump = if (!landed) 1f else step(state.landing.value, 0, 1).let { if (it < 0.26f) 1.25f - 0.31f * it / 0.26f else if (it < 0.52f) 0.94f + 0.06f * (it - 0.26f) / 0.26f else 1f }
+            scaleX = bump
+            scaleY = bump
+        })
 }
 
 /** The crown in the air: an arc to the right of both names, a little larger on its way. */
@@ -501,7 +523,7 @@ private fun Flying(flight: Flight, state: BoardState) {
         val bend = Offset(right + (size.width - right - 40.dp.toPx()).coerceIn(0f, 120.dp.toPx()), (flight.from.y + flight.to.y) / 2 - 14.dp.toPx())
         val rest = 1 - eased
         val at = flight.from * (rest * rest) + bend * (2 * rest * eased) + flight.to * (eased * eased)
-        val side = 22.dp.toPx()
+        val side = (if (crown == Crown.WEEK) 29 else 22).dp.toPx()
         val grown = side * (1 + 0.6f * sin(Math.PI * u).toFloat())
         crown(crown, t.ink, crownHue(t, crown), at - Offset(grown - side, grown - side) / 2f, grown)
     }

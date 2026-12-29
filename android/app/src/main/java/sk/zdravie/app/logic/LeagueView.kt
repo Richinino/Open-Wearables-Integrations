@@ -56,7 +56,7 @@ object LeagueView {
 
     enum class Form(val one: String, val few: String, val many: String) {
         POINT("bod", "body", "bodov"), NIGHT("noc", "noci", "nocí"), DAY("deň", "dni", "dní"),
-        MINUTE("minúta", "minúty", "minút"), WEEK("týždeň", "týždne", "týždňov"), PERCENT("%", "%", "%");
+        MINUTE("minúta", "minúty", "minút"), WEEK("týždeň", "týždne", "týždňov"), PERCENT("percentuálny bod", "percentuálne body", "percentuálnych bodov");
 
         fun of(n: Int) = Format.plural(n, one, few, many)
     }
@@ -148,7 +148,8 @@ object LeagueView {
 
     private fun waitingText(league: League, key: Discipline, row: DisciplineRow): String = when {
         row.state == RowState.ROOKIE -> if (row.player == league.me) "zbierame tvoj bežný deň" else "zbiera sa bežný deň"
-        key == Discipline.REGULARITY -> "treba 5 nocí po sebe"
+        key == Discipline.REGULARITY -> "treba 4 páry dní"
+        key == Discipline.SPORT && row.value == 0.0 -> "bez športového dňa"
         else -> "zatiaľ málo dát"
     }
 
@@ -160,14 +161,20 @@ object LeagueView {
     fun boardRows(league: League, view: Discipline?): List<BoardRow> {
         val ranked: List<Pair<BoardRow, Int?>> = if (view == null) weekRows(league) else disciplineRows(league, view)
         val form = gapForm(view)
+        fun compact(gap: Int) = if (form == Form.PERCENT) "$gap${NB}p.${NB}b." else count(gap, form)
         return ranked.mapIndexed { index, (row, value) ->
             val place = row.place
-            if (place == null || value == null) return@mapIndexed row
-            val ahead = ranked.take(index).lastOrNull { (other) -> other.place != null && other.place < place }
-            if (ahead != null) return@mapIndexed row.copy(gap = "${count(ahead.second!! - value, form)} na$NB${ahead.first.place}.${NB}miesto")
+            if (place == null || value == null) {
+                val lead = ranked.firstOrNull { it.first.place == 1 }?.second
+                return@mapIndexed if (view == Discipline.SPORT && value == 0 && lead != null && lead > 0) {
+                    row.copy(gap = "${count(lead, Form.DAY)} na 1. miesto")
+                } else row
+            }
+            val ahead = ranked.firstOrNull { (other, score) -> other.place == 1 && place > 1 && score != null }
+            if (ahead != null) return@mapIndexed row.copy(gap = "${compact(ahead.second!! - value)} na$NB${ahead.first.place}.${NB}miesto")
             val behind = ranked.drop(index + 1).firstOrNull { (other) -> other.place != null && other.place > place }
             val tied = ranked.any { (other) -> other !== row && other.place == place }
-            row.copy(gap = if (tied) "spoločné $place.${NB}miesto" else if (behind != null) "náskok ${count(value - behind.second!!, form)}" else "")
+            row.copy(gap = if (tied) "spoločné $place.${NB}miesto" else if (behind != null) "náskok ${compact(value - behind.second!!)}" else "")
         }
     }
 
@@ -191,12 +198,12 @@ object LeagueView {
         val sport = view == Discipline.SPORT
         val top = if (sport) 5.0 else max(100.0, table.rows.flatMap { it.days + it.value }.maxOfOrNull { it ?: 0.0 } ?: 0.0)
         return table.rows.map { row ->
-            val value = row.value?.takeIf { row.state == RowState.OK && row.place != null }?.let(::round)
+            val value = row.value?.takeIf { row.state == RowState.OK && (row.place != null || sport && row.value == 0.0) }?.let(::round)
             BoardRow(
                 player = row.player, place = row.place.takeIf { value != null }, number = value?.let { Format.formatInt(it.toDouble()) } ?: DASH,
-                unit = if (value == null || view == Discipline.REGULARITY) "" else if (sport) Form.DAY.of(value) else "%",
+                unit = if (value == null) "" else if (view == Discipline.REGULARITY) "/100" else if (sport) Form.DAY.of(value) else "%",
                 gap = if (value == null) waitingText(league, view, row) else "",
-                aside = if (row.points > 0) "+${row.points}${NB}b" else "",
+                aside = "${row.points}/${table.weight * 3}${NB}b",
                 measure = ((value ?: 0) / top).coerceIn(0.0, 1.0), parts = emptyList(),
                 days = if (row.days.all { it == null }) emptyList() else row.days.map { day -> day?.let { (it / if (sport) 1.0 else top).coerceIn(0.0, 1.0) } },
                 have = if (value == null && row.state == RowState.NONE && row.have == 0) "" else haveText(view, row),
@@ -224,52 +231,51 @@ object LeagueView {
 
     // -------------------------------------------------------------------------- sentences
 
-    private fun myGoal(league: League): Int = league.night?.rows?.find { it.player == league.me }?.goalMinutes ?: 450
-    /** Percent of the sleep goal as minutes per night, in fives. */
-    private fun nightMinutes(league: League, percent: Double): Int = max(5, round(percent / 100 * myGoal(league) / 5) * 5)
-
-    /** "Na Janu", or "Na 1. miesto" when the name cannot be bent. */
-    private fun towards(league: League, player: String, place: Int): String {
-        val bent = league.player(player)?.let { accusative(it.name, it.sex) }
-        return "Na ${bent ?: "$place.${NB}miesto"}"
-    }
-
-    private fun cap(key: Discipline): Int = when (key) { Discipline.DURATION -> 100; Discipline.SPORT -> 5; else -> Int.MAX_VALUE }
-
-    /** Points of everybody in one discipline if the viewer had [value]. Mirrors league_rules.py. */
-    private fun pointsWith(table: DisciplineTable, me: String, value: Int): Map<String, Int> {
-        val values = table.rows.filter { it.place != null && it.value != null }.map { it.player to if (it.player == me) value else round(it.value!!) }
-        val points = table.rows.associate { it.player to it.points }.toMutableMap()
-        for ((player, own) in values) points[player] = max(0, 3 - values.count { it.second > own }) * table.weight
-        return points
-    }
-
-    private fun cost(key: Discipline): Double = when (key) {
-        Discipline.DURATION -> 1.0; Discipline.REGULARITY -> 1.2; Discipline.SCORE -> 1.1
-        Discipline.STEPS, Discipline.ACTIVE -> 0.8; Discipline.SPORT -> 12.0
-    }
-
-    private class Move(val effort: String, val left: Int, val cost: Double)
-
-    /** The cheapest overtaking that helps most against [rival]: what it takes and the points left. */
-    private fun bestMove(league: League, me: String, rival: String): Move? = league.disciplines.mapNotNull { table ->
-        val mine = table.rows.find { it.player == me } ?: return@mapNotNull null
-        val place = mine.place ?: return@mapNotNull null
-        val own = mine.value ?: return@mapNotNull null
-        val next = table.rows.filter { it.place != null && it.value != null && it.place < place }.minByOrNull { it.value!! }?.value ?: return@mapNotNull null
-        val after = pointsWith(table, me, min(round(next) + 1, cap(table.key)))
-        fun total(player: String) = league.disciplines.sumOf { if (it.key == table.key) after[player] ?: 0 else pointsOf(it, player) }
-        val n = max(1, round(next) - round(own))
-        val effort = when (table.key) {
-            Discipline.DURATION -> "Asi ${count(nightMinutes(league, next - own), Form.MINUTE)} spánku za noc navyše"
-            Discipline.REGULARITY -> "Pravidelnosť vyššia o ${count(n, Form.POINT)}"
-            Discipline.SCORE -> "Skóre spánku vyššie o ${count(n, Form.PERCENT)}"
-            Discipline.STEPS -> "O ${count(n, Form.PERCENT)} viac krokov"
-            Discipline.ACTIVE -> "O ${count(n, Form.PERCENT)} viac pohybu"
-            Discipline.SPORT -> "Ešte ${count(n, Form.DAY)} so športom"
+    /** A difference between rounded averages is not a prescription for the next day. */
+    private fun difference(key: Discipline, row: DisciplineRow, gap: Int): String {
+        val scale = when (key) {
+            Discipline.ACTIVE, Discipline.STEPS -> row.baseline
+            else -> null
+        } ?: return ""
+        val amount = round(scale * gap / 100)
+        if (amount <= 0) return ""
+        val unit = when (key) {
+            Discipline.STEPS -> Format.plural(amount, "krok", "kroky", "krokov")
+            else -> "min pohybu"
         }
-        Move(effort, total(rival) - total(me), n * cost(table.key))
-    }.minWithOrNull(compareBy({ it.left > 0 }, { max(0, it.left) }, { it.cost }))
+        return "Priemer sa líši asi o ${Format.formatInt(amount.toDouble())}$NB$unit na deň pri tvojom základe."
+    }
+
+    fun about(league: League, view: Discipline?): String {
+        if (view == null) return "Spánok má dvojitú váhu. Spolu môžeš získať 27 bodov. Ťukni na meno a porovnaj výsledky."
+        val scale = if (view.sleep) "6 / 4 / 2" else "3 / 2 / 1"
+        val own = tableOf(league, view)?.rows?.find { it.player == league.me }
+        val base = own?.baseline
+        val subtitle = if (own != null && base != null && (view == Discipline.ACTIVE || view == Discipline.STEPS)) {
+            val unit = if (view == Discipline.STEPS) "krokov" else "min"
+            val avg = own.value?.let { " · Priemer ≈ ${Format.formatInt(it * base / 100)} $unit" }.orEmpty()
+            "\nTvoj základ ${Format.formatInt(base)} $unit$avg"
+        } else ""
+        return "${view.about}$subtitle\n1. až 3. miesto · $scale b."
+    }
+
+    private fun finalSentence(league: League, view: Discipline?): Sentence {
+        val rows = boardRows(league, view)
+        val winners = rows.filter { it.place == 1 }.map { it.player }
+        val mine = rows.find { it.player == league.me }
+        val result = when {
+            winners.isEmpty() -> "Bez zverejneného víťaza."
+            mine?.place == 1 -> if (winners.size > 1) "Delíte sa o prvé miesto." else "Prvé miesto patrí tebe."
+            else -> "Prvé miesto · ${namesOf(league, winners)}"
+        }
+        val summary = when {
+            league.disciplines.isEmpty() -> "Pre tento týždeň máme iba celkové poradie."
+            mine?.place == null -> "Týždeň je uzavretý."
+            view == null -> "Tvoj výsledok · ${mine.number} z $MAX_POINTS bodov"
+            else -> "Tvoj výsledok · ${mine.number} ${mine.unit} · ${mine.aside}"
+        }
+        return Sentence(say(text(result)), summary)
+    }
 
     private fun weekSentence(league: League): Sentence {
         val mine = league.standings.find { it.player == league.me }
@@ -281,7 +287,7 @@ object LeagueView {
         }
         if (mine == null) return Sentence(say(text("${if (league.standings.count { it.place == 1 } > 1) "Vedú" else "Vedie"} ${holdersText(league, null)}.")), "")
         if (league.players.size == 1) return Sentence(say(text("Zatiaľ hráš bez súpera.")), "Poradie ožije, len čo sa pridá niekto ďalší.")
-        val ahead = league.standings.lastOrNull { it.points > mine.points }
+        val ahead = league.standings.maxByOrNull { it.points }?.takeIf { it.points > mine.points }
         if (ahead == null) {
             val tied = league.standings.filter { it.place == mine.place }
             if (tied.size > 1) {
@@ -293,27 +299,26 @@ object LeagueView {
                 "Rozhodne nedeľa, poradie sa môže ešte otočiť.")
         }
         val gap = ahead.points - mine.points
-        val lead = say(text("${towards(league, ahead.player, ahead.place)} ti ${missing(gap)} "), b(count(gap, Form.POINT)), text("."))
-        val move = bestMove(league, mine.player, ahead.player) ?: return Sentence(lead, "Do nedele je ešte čas.")
-        val after = when {
-            move.left > 0 -> if (move.left < gap) "a rozdiel klesne na ${count(move.left, Form.POINT)}" else "ťa posunie bližšie"
-            move.left == 0 -> "a máte rovnako bodov"
-            else -> "a si vyššie"
-        }
-        return Sentence(lead, "${move.effort} $after.")
+        val lead = say(text("Na 1.${NB}miesto ti ${missing(gap)} "), b(count(gap, Form.POINT)), text("."))
+        fun lost(table: DisciplineTable) = pointsOf(table, ahead.player) - pointsOf(table, mine.player)
+        val largest = league.disciplines.maxByOrNull(::lost)
+        val hint = if (largest == null || lost(largest) <= 0) "Porovnaj si výsledky s lídrom v detaile hráča."
+            else "${largest.key.title} · tu na lídra strácaš ${count(lost(largest), Form.POINT)}."
+        return Sentence(lead, hint)
     }
 
     private fun advice(key: Discipline): String = when (key) {
-        Discipline.DURATION -> "Stačí zaspať o toľko skôr."
+        Discipline.DURATION -> "Dlhší spánok nad cieľ už body nepridáva."
         Discipline.REGULARITY -> "Skús tri noci po sebe zaspať aj vstať v rovnakom čase."
         Discipline.SCORE -> "Rastie, keď pospíš celú svoju potrebu na danú noc."
         Discipline.STEPS -> "Prechádzka po večeri to pohne."
         Discipline.ACTIVE -> "Pohne to aj svižná chôdza."
-        Discipline.SPORT -> "Ráta sa každý tréning aspoň 20 minút."
+        Discipline.SPORT -> "Stačí jeden tréning aspoň 20 minút za deň."
     }
 
     /** The sentence under the board. */
     fun boardSentence(league: League, view: Discipline?): Sentence {
+        if (league.archived) return finalSentence(league, view)
         if (view == null) return weekSentence(league)
         val table = tableOf(league, view)
         val mine = table?.rows?.find { it.player == league.me }
@@ -323,24 +328,30 @@ object LeagueView {
         }
         if (mine.state == RowState.ROOKIE) {
             return Sentence(say(text("Zbierame tvoj bežný deň.")),
-                "Porovnáva sa s tvojím priemerom, naň treba aspoň 7 dní s hodinkami.${if (mine.points > 0) " Dovtedy máš ${count(mine.points, Form.POINT)} za rozbeh." else ""}")
+                "Na výpočet mediánu treba aspoň 7 dní s hodinkami.${if (mine.points > 0) " Dovtedy máš ${count(mine.points, Form.POINT)} za rozbeh." else ""}")
         }
         val place = mine.place
         val own = mine.value
+        if (view == Discipline.SPORT && own == 0.0 && (ranked.isEmpty() || ranked.all { it.value == 0.0 })) {
+            return Sentence(say(text("Tento týždeň ešte nikto nešportoval.")), advice(view))
+        }
+        if (view == Discipline.SPORT && place == null && own == 0.0 && ranked.isNotEmpty()) {
+            val gap = round(ranked.maxOf { it.value!! })
+            return Sentence(say(text("Na 1.${NB}miesto ti ${missing(gap)} "), b(count(gap, Form.DAY)), text(" so športom.")), advice(view))
+        }
         if (place == null || own == null) {
             return if (ranked.isEmpty()) Sentence(say(text("Začína sa od nuly.")), if (table.holders.isEmpty()) "" else "Koruna zatiaľ ostáva, kde bola.")
             else Sentence(say(text("Tu ešte nemáš dosť dát.")),
-                if (view == Discipline.REGULARITY) "Pravidelnosť potrebuje 5 nocí po sebe." else "Stačí nosiť hodinky aj v noci, miesto sa doplní samo.")
+                if (view == Discipline.REGULARITY) "Treba aspoň 4 dvojice po sebe idúcich dní so spánkom." else "Stačí nosiť hodinky aj v noci, miesto sa doplní samo.")
         }
         val value = round(own)
         val open = if (view != Discipline.SPORT && view != Discipline.REGULARITY && mine.have < mine.need) {
             "Ráta sa ${mine.need} najlepších ${if (view.sleep) "nocí" else "dní"}, zatiaľ máš ${mine.have}."
         } else ""
         val holds = mine.player in table.holders
-        val ahead = ranked.lastOrNull { it.place!! < place }
+        val ahead = ranked.find { it.place == 1 && place > 1 }
         if (ahead == null) {
             if (view == Discipline.DURATION && value >= 100) return Sentence(say(text("Máš plný cieľ a s ním zlato.")), "To isté môžu mať všetci.")
-            if (view == Discipline.SPORT && value == 0) return Sentence(say(text("Tento týždeň ešte nikto nešportoval.")), advice(view))
             val tied = ranked.filter { it.place == place }
             if (tied.size > 1) {
                 return Sentence(say(text("${namesOf(league, tied.map { it.player })} máte rovnako.")),
@@ -350,17 +361,22 @@ object LeagueView {
             return Sentence(if (behind != null) say(text("Vedieš o "), b(count(value - round(behind.value!!), gapForm(view))), text(".")) else say(text("Zatiaľ si tu na čele.")),
                 "${if (holds) "Koruna je tvoja. " else ""}$open".trim())
         }
-        val to = towards(league, ahead.player, ahead.place!!)
+        val gap = max(1, round(ahead.value!!) - value)
         if (view == Discipline.DURATION) {
-            val minutes = nightMinutes(league, ahead.value!! - own)
-            return Sentence(say(text("$to ti ${missing(minutes)} asi "), b(count(minutes, Form.MINUTE)), text(" spánku za noc.")), open.ifEmpty { advice(view) })
+            val goal = league.night?.rows?.find { it.player == league.me }?.goalMinutes
+            if (goal != null) {
+                val minutes = max(5, round(gap * goal / 500.0) * 5)
+                return Sentence(say(text("Na 1.${NB}miesto ti ${missing(minutes)} asi "), b(count(minutes, Form.MINUTE)), text(" spánku v priemere na noc.")),
+                    open.ifEmpty { "Porovnávame priemer z piatich najlepších nocí." })
+            }
         }
-        val n = max(1, round(ahead.value!!) - value)
-        val what = when (view) {
-            Discipline.REGULARITY -> " pravidelnosti."; Discipline.SCORE -> " skóre."; Discipline.STEPS -> " krokov."
-            Discipline.ACTIVE -> " pohybu."; else -> " so športom."
+        val suffix = when (view) {
+            Discipline.REGULARITY -> " pravidelnosti."
+            Discipline.SPORT -> " so športom."
+            else -> "."
         }
-        return Sentence(say(text("$to ti ${missing(n)} "), b(count(n, gapForm(view))), text(what)), "${advice(view)} $open".trim())
+        val way = difference(view, mine, gap).ifEmpty { advice(view) }
+        return Sentence(say(text("Na 1.${NB}miesto ti ${missing(gap)} "), b(count(gap, gapForm(view))), text(suffix)), "$way $open".trim())
     }
 
     // ---------------------------------------------------------------------- crown changes
@@ -397,13 +413,13 @@ object LeagueView {
     fun familyText(league: League): String {
         val family = league.family
         val left = family.target - family.done
-        if (left <= 0) return "Súhvezdie je hotové. Reťaz sa v${NB}pondelok predĺži na ${count(family.streak + 1, Form.WEEK)}."
+        if (left <= 0) return "Cieľ je splnený. Reťaz sa v${NB}pondelok predĺži na ${count(family.streak + 1, Form.WEEK)}."
         if (family.done == 0) return "Do nedele treba ${count(left, Form.NIGHT)} v${NB}cieli. Je jedno čie, svietia všetkým."
         val lead = if (left == 1) "Chýba už len jedna noc. Je jedno čia, svieti všetkým."
         else "${Format.plural(left, "Chýba", "Chýbajú", "Chýba")} ešte ${count(left, Form.NIGHT)}. Je jedno čie, svietia všetkým."
         val mine = league.night?.rows?.find { it.player == league.me }
         val short = if (mine == null) 0 else ceil(mine.goalMinutes * 0.9).toInt() - mine.sleepMinutes
-        return if (short in 1..10) "$lead Dnes ti do hviezdy ${missed(short)} ${if (short == 1) "jediná minúta" else count(short, Form.MINUTE)}." else lead
+        return if (short in 1..10) "$lead Dnes ti do cieľa rodiny ${missed(short)} ${if (short == 1) "jediná minúta" else count(short, Form.MINUTE)}." else lead
     }
 
     /** Nights in goal per weekday, for screen readers. */

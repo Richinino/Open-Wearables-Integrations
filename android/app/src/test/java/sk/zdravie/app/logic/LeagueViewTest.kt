@@ -47,8 +47,8 @@ class LeagueViewTest {
         assertTrue(words(league().night { if (it.player == "p2") it.copy(sleepMinutes = 240) else it }).contains("aspoň o hodinu skôr"))
     }
 
-    @Test fun `shows the gap to the next place and the lead`() {
-        assertEquals(listOf(listOf("p1", 1, "23", "náskok 4 body", "↑ včera 2."), listOf("p2", 2, "19", "4 body na 1. miesto", "↓ včera 1."), listOf("p3", 3, "16", "3 body na 2. miesto", "")),
+    @Test fun `shows the gap to first place and the lead`() {
+        assertEquals(listOf(listOf("p1", 1, "23", "náskok 4 body", "↑ včera 2."), listOf("p2", 2, "19", "4 body na 1. miesto", "↓ včera 1."), listOf("p3", 3, "16", "7 bodov na 1. miesto", "")),
             LeagueView.boardRows(league(), null).map { listOf(it.player, it.place, it.number, clean(it.gap), clean(it.aside)) })
         assertEquals(listOf("4 z 5 nocí", "4 z 5 nocí", "3 z 5 nocí"), LeagueView.boardRows(league(), Discipline.DURATION).map { clean(it.have) })
         for (row in LeagueView.boardRows(league(), null)) assertEquals(row.number.toInt(), row.parts.sumOf { it.points })
@@ -69,27 +69,36 @@ class LeagueViewTest {
         assertNull(LeagueView.yesterdaysOrder(monday()))
     }
 
-    @Test fun `counts the way to the rival ahead`() {
-        assertEquals("Na Janu ti chýbajú 4 body. Asi 35 minút spánku za noc navyše a máte rovnako bodov.", say(league(), null))
-        assertEquals("Na Janu ti chýba asi 35 minút spánku za noc. Ráta sa 5 najlepších nocí, zatiaľ máš 4.", say(league(), Discipline.DURATION))
-        assertTrue(say(league(), Discipline.REGULARITY).contains("Na Janu ti chýba 8 bodov pravidelnosti."))
+    @Test fun `counts the way to first place across all disciplines`() {
+        assertEquals("Na 1. miesto ti chýbajú 4 body. Dĺžka spánku · tu na lídra strácaš 2 body.", say(league(), null))
+        assertEquals("Na 1. miesto ti chýba asi 35 minút spánku v priemere na noc. Ráta sa 5 najlepších nocí, zatiaľ máš 4.", say(league(), Discipline.DURATION))
+        assertTrue(say(league(), Discipline.REGULARITY).contains("Na 1. miesto ti chýba 12 bodov pravidelnosti."))
         assertTrue(say(league().rename("p1", "Richi", "male"), null).contains("Na 1. miesto ti chýbajú 4 body."))
     }
 
+    @Test fun `translates percentage point gaps only with a personal baseline`() {
+        val tracked = league().copy(me = "p1").table(Discipline.STEPS) { if (it.player == "p1") it.copy(baseline = 8000.0) else it }
+        assertTrue(say(tracked, Discipline.STEPS).contains("1 760 krokov na deň"))
+        assertTrue(clean(LeagueView.about(tracked, Discipline.STEPS)).contains("Tvoj základ 8 000 krokov"))
+        assertFalse(LeagueView.about(tracked.copy(me = "p2"), Discipline.STEPS).contains("Tvoj základ"))
+        val idle = league().copy(me = "p3").table(Discipline.SPORT) { if (it.player == "p3") it.copy(value = 0.0, place = null) else it }
+        assertTrue(say(idle, Discipline.SPORT).contains("3 dni so športom"))
+    }
+
     @Test fun `tells the leader about the lead and the crown`() {
-        assertTrue(say(league(), Discipline.STEPS).contains("Vedieš o 22 %. Koruna je tvoja."))
+        assertTrue(say(league(), Discipline.STEPS).contains("Vedieš o 22 percentuálnych bodov. Koruna je tvoja."))
         assertTrue(say(league(), Discipline.ACTIVE).contains("Ty a Jana máte rovnako. Koruna je zatiaľ spoločná."))
         assertEquals("Vedieš o 4 body. Rozhodne nedeľa, poradie sa môže ešte otočiť.", say(league().copy(me = "p1"), null))
     }
 
     @Test fun `never promises more than a full sleep goal`() {
-        assertTrue(say(league().table(Discipline.DURATION) { if (it.player == "p1") it.copy(value = 100.0) else it }, null).contains("a máte rovnako bodov"))
+        assertTrue(say(league().table(Discipline.DURATION) { if (it.player == "p1") it.copy(value = 100.0) else it }, Discipline.DURATION).contains("45 minút spánku"))
         val both = league().table(Discipline.DURATION) { if (it.player != "p3") it.copy(value = 100.0, place = 1, points = 6) else it }
         assertEquals("Máš plný cieľ a s ním zlato. To isté môžu mať všetci.", say(both, Discipline.DURATION))
     }
 
     @Test fun `has words for a rookie, no data, an empty week, no sport, one player and a visitor`() {
-        assertEquals("Zbierame tvoj bežný deň. Porovnáva sa s tvojím priemerom, naň treba aspoň 7 dní s hodinkami. Dovtedy máš 2 body za rozbeh.", say(league().copy(me = "p3"), Discipline.STEPS))
+        assertEquals("Zbierame tvoj bežný deň. Na výpočet mediánu treba aspoň 7 dní s hodinkami. Dovtedy máš 2 body za rozbeh.", say(league().copy(me = "p3"), Discipline.STEPS))
         val none = league().table(Discipline.SCORE) { if (it.player == "p2") it.copy(state = RowState.NONE, place = null, value = null) else it }
         assertTrue(say(none, Discipline.SCORE).contains("Tu ešte nemáš dosť dát."))
         assertTrue(say(monday(), null).contains("Nový týždeň, všetci od nuly."))
@@ -125,12 +134,12 @@ class LeagueViewTest {
         assertNull(LeagueView.crownMove(before, league()))
         assertNull(LeagueView.crownMove(mapOf(Crown.ACTIVE to listOf("p1")), league()))
         assertNull(LeagueView.crownMove(mapOf(Crown.DURATION to listOf("p9")), league()))
-        assertEquals("Ojoj, koruna za dĺžku spánku ti ušla. Má ju Jana. Na Janu ti chýba asi 35 minút spánku za noc.", say(LeagueView.crownNews(league(), CrownMove(Crown.DURATION, "p2", "p1"))))
+        assertEquals("Ojoj, koruna za dĺžku spánku ti ušla. Má ju Jana. Na 1. miesto ti chýba asi 35 minút spánku v priemere na noc.", say(LeagueView.crownNews(league(), CrownMove(Crown.DURATION, "p2", "p1"))))
     }
 
     @Test fun `counts the family goal down, notices a near miss and celebrates`() {
         fun family(league: League) = clean(LeagueView.familyText(league))
-        assertEquals("Chýba už len jedna noc. Je jedno čia, svieti všetkým. Dnes ti do hviezdy chýbala jediná minúta.", family(league()))
+        assertEquals("Chýba už len jedna noc. Je jedno čia, svieti všetkým. Dnes ti do cieľa rodiny chýbala jediná minúta.", family(league()))
         assertEquals("Chýbajú ešte 3 noci. Je jedno čie, svietia všetkým.", family(league().let { it.copy(me = null, family = it.family.copy(done = 5)) }))
         assertTrue(family(league().let { it.copy(family = it.family.copy(done = 9)) }).contains("predĺži na 3 týždne"))
         assertEquals("Do nedele treba 9 nocí v cieli. Je jedno čie, svietia všetkým.", family(monday()))

@@ -142,17 +142,28 @@ private val POINTS by lazy {
     )
 }
 
-/** The hue of a crown's point: violet for sleep, gold for movement, plain ink for the week. */
+/** Gold stays exclusive to the weekly title. */
 internal fun crownHue(t: ZTokens, crown: Crown): Color = when {
-    crown == Crown.WEEK -> t.ink
+    crown == Crown.WEEK -> leagueColors(t).goldRim
     crown.discipline?.sleep == true -> t.sleep
-    else -> t.accent
+    crown == Crown.SPORT -> if (t.bg.luminance() > 0.5f) Color(0xFFC54136) else Color(0xFFFF897A)
+    else -> if (t.bg.luminance() > 0.5f) Color(0xFF007C74) else Color(0xFF50D6C1)
 }
 
 internal fun DrawScope.crown(crown: Crown, ink: Color, hue: Color, at: Offset, side: Float) {
     val point = POINTS.getValue(crown)
     field(24f, at, side) {
         fun pen(width: Float) = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        if (crown == Crown.WEEK) {
+            val rim = Color(0xFFD69219)
+            drawPath(point.crown, Brush.linearGradient(
+                listOf(Color(0xFFEFA21B), Color(0xFFFFE6A2), Color(0xFFE8A120)), Offset(5f, 6f), Offset(17f, 18f),
+            ))
+            drawPath(point.crown, rim, style = pen(1.1f))
+            drawCircle(rim, 1.65f, Offset(12f, 2.3f))
+            drawPath(BAND, rim, style = pen(2f))
+            return@field
+        }
         drawPath(point.crown, ink, style = pen(1.6f))
         point.filled?.let {
             drawPath(it, hue)

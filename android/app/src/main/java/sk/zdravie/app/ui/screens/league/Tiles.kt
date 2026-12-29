@@ -24,7 +24,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -53,10 +52,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.roundToInt
 import sk.zdravie.app.logic.Dates
 import sk.zdravie.app.logic.Format
 import sk.zdravie.app.logic.LeagueView
@@ -70,73 +67,49 @@ import sk.zdravie.app.ui.components.rememberReducedMotion
 import sk.zdravie.app.ui.screens.today.mono
 import sk.zdravie.app.ui.screens.today.urbanist
 import sk.zdravie.app.ui.theme.LocalZTokens
-import sk.zdravie.app.ui.theme.panelColor
 
 // The quieter tiles of the league: the goal the family shares, most steps, past weeks, rules.
-
-private const val FIELD = 118f
-private val WOBBLE = listOf(5, -6, 4, -4, 6, -5, 3)
-
-/** [x] 0..1 across the week, [y] in dp of a [FIELD]-tall field. */
-private class Star(val x: Float, val y: Float, val index: Int)
-
-/** Nights in goal as stars from Monday to Sunday, and where the missing ones could still go. */
-private fun constellation(league: League): Pair<List<Star>, List<Star>> {
-    val people = league.players.size
-    fun star(day: Int, spot: Int, index: Int): Star {
-        val spread = if (people < 2) 41f else spot * 82f / (people - 1)
-        return Star((day + 0.5f) / 7, (18 + spread + WOBBLE[day] * (if (spot % 2 == 1) -1 else 1) * (if (people > 3) 0.4f else 1f)).roundToInt().toFloat(), index)
-    }
-    val done = league.family.nights.flatMap { night ->
-        val day = Dates.weekdayIndex(night.day)
-        val order = night.met.map(league::indexOf).filter { it >= 0 }.sorted()
-        (if (day % 2 == 1) order.reversed() else order).map { star(day, it, it) }
-    }
-    val next = mutableListOf<Star>()
-    var left = max(0, league.family.target - league.family.done)
-    var day = league.family.nights.lastOrNull()?.let { Dates.weekdayIndex(it.day) + 1 } ?: (league.weekDay - 1)
-    while (day < 7 && left > 0) {
-        val take = min(people, ceil(left / (7.0 - day)).toInt())
-        for (index in 0 until take) next.add(star(day, (index + day) % people, index))
-        left -= take
-        day++
-    }
-    return done to next
-}
 
 @Composable
 internal fun FamilyTile(league: League) {
     val t = LocalZTokens.current
     val c = leagueColors(t)
     val family = league.family
-    val (done, next) = remember(league) { constellation(league) }
-    LeagueTilePanel("Rodinný cieľ", "noc aspoň na 90 % cieľa") {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("${family.done}", style = urbanist(60.sp, FontWeight.Light, -0.045f, line = 0.95f), color = t.ink, modifier = Modifier.alignByBaseline())
-            Text("${LeagueView.outOf(family.target)} ${Format.plural(family.target, "noci", "nocí", "nocí")} v cieli", style = urbanist(15.sp), color = t.ink2, modifier = Modifier.alignByBaseline())
-        }
-        Column(Modifier.clearAndSetSemantics { contentDescription = LeagueView.familyAlt(league) }) {
-            val surface = panelColor(t)
-            Canvas(Modifier.fillMaxWidth().height(FIELD.dp)) {
-                fun at(star: Star) = Offset(star.x * size.width, star.y.dp.toPx())
-                fun wire(stars: List<Star>) = Path().apply { stars.forEachIndexed { index, star -> at(star).let { if (index == 0) moveTo(it.x, it.y) else lineTo(it.x, it.y) } } }
-                val thin = 1.25.dp.toPx()
-                val dashes = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 5.dp.toPx()))
-                if (done.size > 1) drawPath(wire(done), c.horizon, 0.7f, Stroke(thin))
-                if (next.isNotEmpty()) drawPath(wire(done.takeLast(1) + next), t.ink2, 0.7f, Stroke(thin, pathEffect = dashes))
-                for (star in next) {
-                    drawCircle(surface, 10.dp.toPx(), at(star))
-                    drawCircle(t.ink2, 9.25.dp.toPx(), at(star), style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))))
-                }
-                for (star in done) {
-                    drawCircle(surface, 12.5.dp.toPx(), at(star))
-                    planet(c, star.index, true, at(star), 10.dp.toPx())
-                }
+    val nights = family.nights.associateBy { Dates.weekdayIndex(it.day) }
+    LeagueTilePanel("Rodinný cieľ", "spoločné noci") {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("${family.done}", style = urbanist(54.sp, FontWeight.Light, -0.045f, line = 1f), color = t.ink, modifier = Modifier.alignByBaseline())
+                Text("${LeagueView.outOf(family.target)} ${Format.plural(family.target, "noci", "nocí", "nocí")} v cieli", style = urbanist(15.sp), color = t.ink2, modifier = Modifier.alignByBaseline())
             }
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+            ShareBar(family.done.toFloat() / max(1, family.target), c.horizon)
+            val example = if (league.players.size == 3) " Za jednu noc tak môžete pridať až tri." else ""
+            Text("Za každého, kto prespí aspoň 90 % svojho cieľa, pribudne jedna planétka.$example", style = HintStyle, color = t.ink2)
+        }
+        Column(Modifier.clearAndSetSemantics { contentDescription = LeagueView.familyAlt(league) }, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(Modifier.fillMaxWidth()) {
+                Box(Modifier.weight(3f))
                 LeagueView.WEEKDAYS.forEachIndexed { index, day ->
                     val today = index == league.weekDay - 1
-                    Text(day, style = mono(11.sp).copy(fontWeight = if (today) FontWeight.Medium else FontWeight.Normal), color = if (today) t.ink else t.ink2, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+                    Text(day, style = mono(11.sp).copy(fontWeight = if (today) FontWeight.Bold else FontWeight.Normal),
+                        color = if (today) t.ink else t.ink2, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+                }
+            }
+            league.players.forEachIndexed { index, player ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(league.displayName(player.id), style = urbanist(14.sp, FontWeight.SemiBold), color = t.ink,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(3f))
+                    repeat(7) { day ->
+                        val met = player.id in nights[day]?.met.orEmpty()
+                        Canvas(Modifier.weight(1f).height(28.dp)) {
+                            val radius = min(size.width / 3, 8.dp.toPx())
+                            when {
+                                met -> planet(c, index, true, center, radius)
+                                day < league.weekDay -> drawCircle(strongLine(t), radius * 0.8f, style = Stroke(1.4.dp.toPx()))
+                                else -> drawCircle(strongLine(t), 2.dp.toPx())
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -194,7 +167,7 @@ internal fun StepsTile(league: League) {
                         }
                         Text(Format.formatInt(row.average), style = urbanist(22.sp, spacing = -0.02f, line = 1f).copy(fontFeatureSettings = "tnum"), color = t.ink, maxLines = 1)
                     }
-                    ShareBar((row.average / top).toFloat(), t.accent)
+                    ShareBar((row.average / top).toFloat(), crownHue(t, Crown.MOST_STEPS))
                 }
             }
         }
@@ -205,13 +178,14 @@ internal fun StepsTile(league: League) {
 private val WINNER by lazy { PathParser().parsePathString("M1.5 1.8 5.6 5.4 9 0.6l3.4 4.8 4.1-3.6-1.4 9.2H2.9Z").toPath() }
 
 @Composable
-internal fun HistoryTile(league: League) {
+internal fun HistoryTile(league: League, onSelect: (PastWeek) -> Unit) {
     val t = LocalZTokens.current
     LeagueTilePanel("Minulé týždne") {
         if (league.history.isEmpty()) {
             Text("Prvý výsledok bude v pondelok o 12:00.", style = HintStyle, color = t.ink2)
             return@LeagueTilePanel
         }
+        Text("Ťuknutím na týždeň otvoríš jeho výsledky.", style = AsideStyle, color = t.ink2)
         // Somebody who left keeps a column without a name.
         val hidden = league.history.any { week -> week.rows.any { it.player == null } }
         val columns: List<String?> = league.players.map { it.id } + if (hidden) listOf(null) else emptyList()
@@ -227,7 +201,7 @@ internal fun HistoryTile(league: League) {
             for (week in league.history) {
                 HorizontalDivider(color = t.line)
                 Row(
-                    Modifier.fillMaxWidth().padding(vertical = 12.dp).clearAndSetSemantics { contentDescription = spoken(league, week, columns) },
+                    Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Otvoriť týždeň") { onSelect(week) }.padding(vertical = 12.dp).clearAndSetSemantics { contentDescription = spoken(league, week, columns) },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(LeagueView.weekRange(week.start, week.end), style = urbanist(13.sp, spacing = -0.01f), color = t.ink2, maxLines = 2, modifier = Modifier.width(dates))
@@ -238,7 +212,7 @@ internal fun HistoryTile(league: League) {
                                 week.rows.find { it.player == id }?.points?.toString() ?: "–",
                                 style = urbanist(24.sp, FontWeight.Light, -0.03f, line = 1f).copy(fontFeatureSettings = "tnum"), color = if (won) t.ink else t.ink2,
                                 modifier = Modifier.padding(top = 6.dp).drawBehind {
-                                    if (won) translate(size.width / 2 - 9.dp.toPx(), -13.dp.toPx()) { scale(density, density, Offset.Zero) { drawPath(WINNER, t.accent) } }
+                                    if (won) translate(size.width / 2 - 9.dp.toPx(), -13.dp.toPx()) { scale(density, density, Offset.Zero) { drawPath(WINNER, crownHue(t, Crown.WEEK)) } }
                                 },
                             )
                         }
@@ -261,13 +235,17 @@ private fun rule(vararg parts: String): Rich = parts.mapIndexed { index, text ->
 private val RULES: List<Pair<String, List<Rich>>> = listOf(
     "Ako sa rátajú body" to listOf(
         rule("V každej disciplíne dostane prvý ", "3 body", ", druhý 2 a tretí 1. Spánok sa ráta dvakrát."),
-        rule("Ráta sa ", "5 najlepších", " nocí a dní. Jedna slabá noc nič nepokazí."),
+        rule("Pri dĺžke a skóre spánku, krokoch a aktivite sa ráta ", "5 najlepších", " nocí alebo dní. Pravidelnosť porovnáva 8 dní."),
+        rule("V športe sa počíta najviac ", "5 dní", " s aspoň jedným tréningom v dĺžke 20 minút alebo viac."),
         rule("V dĺžke spánku má zlato každý, kto splní svoj cieľ. Spať dlhšie než cieľ nič nepridá."),
-        rule("Kroky a aktívne minúty sa porovnávajú s ", "vlastným bežným dňom", ", nie medzi sebou."),
+        rule("Pri krokoch a aktivite je 100 % tvoj ", "medián", " za 28 dní pred týždňom. Potrebuješ aspoň 7 dní s hodinkami."),
+        rule("Rozdiel medzi 110 % a 100 % je ", "10 percentuálnych bodov", " (p. b.)."),
         rule("Týždeň sa uzavrie v pondelok o 12:00."),
     ),
     "Čo je rodinný cieľ" to listOf(
-        rule("Každá noc aspoň na 90 % vlastného cieľa rozsvieti ", "hviezdu", ". Je jedno, komu patrí."),
+        rule("Každá noc aspoň na 90 % vlastného cieľa rozsvieti ", "planétku", ". Noci všetkých členov sa sčítajú."),
+        rule("Na začiatku rátame 2,7 noci na osobu a výsledok zaokrúhlime. Pre troch ľudí to je ", "8 nocí", "."),
+        rule("Po nesplnení klesne cieľ o jednu noc, najmenej na 5."),
         rule("Keď ich je za týždeň dosť, reťaz sa predĺži. Ďalší cieľ je potom o jednu noc vyšší."),
     ),
     "Čo o tebe vidia ostatní" to listOf(

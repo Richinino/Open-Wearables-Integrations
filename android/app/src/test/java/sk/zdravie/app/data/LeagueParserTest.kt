@@ -24,6 +24,27 @@ class LeagueParserTest {
         assertEquals(PastRow("p1", 1, 25), league.history[0].rows[0])
     }
 
+    @Test fun `closed boards use their snapshot only, even when only totals are known`() {
+        val league = parse { json ->
+            val past = json.getJSONArray("history").getJSONObject(0)
+            val tables = JSONArray(json.getJSONArray("disciplines").toString())
+            tables.getJSONObject(3).getJSONArray("rows").getJSONObject(0).put("baseline", 8500.5)
+            past.put("standings", past.getJSONArray("rows")).put("disciplines", tables)
+        }!!
+        val archived = league.archivedWeek(league.history[0])
+        assertTrue(archived.archived)
+        assertNull(archived.night)
+        assertEquals(25, archived.standings.first().points)
+        assertNull(archived.standings.first().previousPlace)
+        assertEquals(8500.5, archived.disciplines[3].rows[0].baseline!!, 0.0)
+        assertNull(league.disciplines[3].rows[0].baseline)
+        val totals = league.archivedWeek(league.history[1])
+        assertTrue(totals.disciplines.isEmpty())
+        assertEquals(24, totals.standings.first().points)
+        assertEquals(listOf(Crown.WEEK), totals.player("p2")!!.crowns)
+        assertTrue(totals.player("p1")!!.crowns.isEmpty())
+    }
+
     @Test fun `an account without a league gets none`() {
         assertNull(LeagueParser.league(JSONObject().put("available", false)))
     }

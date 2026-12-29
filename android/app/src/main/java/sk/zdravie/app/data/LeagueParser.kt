@@ -30,6 +30,12 @@ internal object LeagueParser {
         val ids = players.map { it.id }.toSet()
         // Rows of people who are not listed have no name to stand by.
         fun known(id: String) = id in ids
+        fun standings(source: JSONObject) = source.list("standings") {
+            Standing(it.text("player"), it.int("place"), it.intOrNull("previous_place"), it.int("points"))
+        }.filter { known(it.player) }
+        fun disciplines(source: JSONObject) = source.list("disciplines") { table(it) }.filterNotNull().map { table ->
+            table.copy(holders = table.holders.filter(::known), rows = table.rows.filter { known(it.player) })
+        }
         return League(
             trial = mode == "preview",
             today = json.day("today"),
@@ -42,15 +48,18 @@ internal object LeagueParser {
                     NightRow(it.text("player"), it.int("place"), it.int("sleep_minutes"), it.int("goal_minutes").also { goal -> require(goal > 0) }, it.numberOrNull("score"))
                 }.filter { known(it.player) }, night.strings("missing"))
             },
-            standings = json.list("standings") { Standing(it.text("player"), it.int("place"), it.intOrNull("previous_place"), it.int("points")) }.filter { known(it.player) },
-            disciplines = json.list("disciplines") { table(it) }.filterNotNull().map { table -> table.copy(rows = table.rows.filter { known(it.player) }) },
+            standings = standings(json),
+            disciplines = disciplines(json),
             mostStepsHolders = steps.strings("holders"),
             mostSteps = steps.list("rows") { StepsRow(it.text("player"), it.number("average")) }.filter { known(it.player) },
             family = FamilyGoal(family.int("done"), family.int("target"), family.int("streak"),
                 family.list("nights") { FamilyNight(it.day("day"), it.strings("met")) }),
             history = json.list("history") { past ->
                 PastWeek(past.day("start"), past.day("end"), past.strings("winners"),
-                    past.list("rows") { PastRow(it.textOrNull("player"), it.int("place"), it.intOrNull("points")) })
+                    past.list("rows") { PastRow(it.textOrNull("player"), it.int("place"), it.intOrNull("points")) },
+                    if (past.isNull("standings")) null else standings(past),
+                    if (past.isNull("disciplines")) null else disciplines(past),
+                )
             },
         )
     }
@@ -63,7 +72,7 @@ internal object LeagueParser {
             DisciplineRow(row.text("player"),
                 when (row.text("state")) { "ok" -> RowState.OK; "rookie" -> RowState.ROOKIE; "none" -> RowState.NONE; else -> throw IllegalArgumentException("state") },
                 row.intOrNull("place"), row.int("points"), row.numberOrNull("value"), row.int("have"), row.int("need"),
-                (0 until 7).map { index -> if (days.isNull(index)) null else finite(days.get(index)) })
+                (0 until 7).map { index -> if (days.isNull(index)) null else finite(days.get(index)) }, row.numberOrNull("baseline"))
         })
     }
 
