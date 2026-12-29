@@ -250,7 +250,8 @@ private class Scene(private val scope: DrawScope, shape: SkyShape, private val c
         while (tick > floor) {
             val down = ((100 - tick) / (100 - floor)).toFloat() * range
             drawPath(arc(down), ink, 0.13f, Stroke(dp))
-            label("$tick$NB%", down, ink2)
+            // Large text fills the column; the gap in minutes says more than the scale does.
+            if (fontScale <= 1.3f) label("$tick$NB%", down, ink2)
             tick -= between
         }
         label("cieľ", 0f, c.goldInk)
@@ -315,7 +316,7 @@ private fun Numbers(league: League, body: Body, mini: Boolean, wide: Boolean, ma
             val round = CornerRadius(18.dp.toPx())
             val box = Rect(6.dp.toPx(), 0f, size.width - 6.dp.toPx(), size.height)
             drawPath(Path().apply { addRoundRect(RoundRect(box, bottomLeft = round, bottomRight = round)) }, t.ink, OWN)
-        }.padding(horizontal = if (many) 3.dp else 4.dp).padding(bottom = if (mini) 0.dp else 10.dp).clearAndSetSemantics { contentDescription = spoken }.testTag("night-${body.player.id}"),
+        }.padding(horizontal = if (many) 3.dp else 4.dp).padding(bottom = if (mini) 0.dp else 10.dp).testTag("night-${body.player.id}").clearAndSetSemantics { contentDescription = spoken },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         val nameStyle = urbanist(if (wide) 16.sp else if (many) 12.sp else if (mini) 13.sp else 14.sp, FontWeight.SemiBold, if (many) -0.015f else 0f)

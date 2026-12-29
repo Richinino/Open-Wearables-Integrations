@@ -33,7 +33,6 @@ import sk.zdravie.app.ui.TodayFixtures.dataset
 import sk.zdravie.app.ui.TodayFixtures.local
 import sk.zdravie.app.ui.TodayFixtures.richDays
 import sk.zdravie.app.ui.screens.league.LeagueScreen
-import sk.zdravie.app.ui.theme.ZdravieTheme
 
 /** The league on synthetic people: who may see it, what the board says and how it is left. */
 @RunWith(AndroidJUnit4::class)
@@ -70,7 +69,7 @@ class LeagueScreenTest {
 
     @Test fun keysChangeTheBoardAndItsSentence() {
         screen(LeagueFixtures.league())
-        compose.onNodeWithTag("league-row-p1").performScrollTo().assertContentDescriptionContains("1. miesto, Jana, 23 bodov", substring = true)
+        compose.onNodeWithTag("league-row-p1").performScrollTo().assertContentDescriptionContains("1. miesto, Jana, 23\u00a0bodov", substring = true)
         compose.onNodeWithTag("league-key-week").assertIsSelected()
         compose.onNodeWithTag("league-key-steps").performScrollTo().performClick()
         compose.onNodeWithTag("league-key-steps").assertIsSelected()
@@ -78,7 +77,7 @@ class LeagueScreenTest {
         compose.onNodeWithTag("league-row-p2").assertContentDescriptionContains("1. miesto, Ty, 118 %", substring = true)
         compose.onNodeWithTag("league-row-p3").assertContentDescriptionContains("Bez poradia, Peter", substring = true)
         compose.onNodeWithTag("league-key-week").performClick()
-        compose.onNodeWithTag("league-row-p2").assertContentDescriptionContains("2. miesto, Ty, 19 bodov", substring = true)
+        compose.onNodeWithTag("league-row-p2").assertContentDescriptionContains("2. miesto, Ty, 19\u00a0bodov", substring = true)
     }
 
     @Test fun nightReadsAsWholeSentences() {
@@ -90,7 +89,7 @@ class LeagueScreenTest {
     @Test fun mondayMorningStartsFromZeroWithoutPlaces() {
         screen(LeagueFixtures.monday())
         compose.onNodeWithTag("night-p1").assertContentDescriptionContains("noc ešte neprišla", substring = true)
-        compose.onNodeWithTag("league-row-p1").performScrollTo().assertContentDescriptionContains("Bez poradia, Jana, 0 bodov", substring = true)
+        compose.onNodeWithTag("league-row-p1").performScrollTo().assertContentDescriptionContains("Bez poradia, Jana, 0\u00a0bodov", substring = true)
         compose.onNodeWithTag("league-sentence").performScrollTo().assertTextContains("Nový týždeň, všetci od nuly.", substring = true)
     }
 

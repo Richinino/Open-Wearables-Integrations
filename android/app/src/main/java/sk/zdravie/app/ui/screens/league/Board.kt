@@ -292,7 +292,10 @@ private fun Places(league: League, state: BoardState, rows: List<BoardRow>, size
     val line = strongLine(t)
     Box(Modifier.fillMaxWidth().height(size.row * rows.size).onGloballyPositioned { state.board = it }.testTag("league-board")) {
         rows.forEachIndexed { slot, row ->
-            Numeral(if (state.opening == Opening.YESTERDAY) slot + 1 else row.place, order[slot] == league.me, size, reduced, Modifier.offset(y = size.row * slot))
+            val place = if (state.opening == Opening.YESTERDAY) slot + 1 else row.place
+            // A dash is not a number: rolling to it would pass through the first place.
+            val swap = Modifier.offset(y = size.row * slot).swapIn(place == null, reduced)
+            key(slot, place == null) { Numeral(place, order[slot] == league.me, size, reduced, swap) }
         }
         Box(Modifier.fillMaxSize().padding(start = size.rank).drawBehind {
             for (slot in 1..rows.size) drawLine(line, Offset(0f, size.row.toPx() * slot - 0.5.dp.toPx()), Offset(this.size.width, size.row.toPx() * slot - 0.5.dp.toPx()), 1.dp.toPx())
@@ -376,11 +379,11 @@ private fun Person(league: League, state: BoardState, row: BoardRow, index: Int,
                 alpha = dim.value
             }
             .drawBehind { measure(t, row, view, one, six, weekly) }
+            .testTag("league-row-${row.player}")
             .clearAndSetSemantics {
                 contentDescription = spoken(league, row, view)
                 traversalIndex = slot.toFloat()
-            }
-            .testTag("league-row-${row.player}"),
+            },
     ) {
         Column(
             Modifier.fillMaxSize().padding(bottom = 3.dp).graphicsLayer {
@@ -418,7 +421,7 @@ private fun Person(league: League, state: BoardState, row: BoardRow, index: Int,
                     val color = if (view.sleep) t.sleep else t.accent
                     Row(Modifier.swapIn(view, reduced), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (row.days.isNotEmpty()) Days(row.days, dots = view == Discipline.SPORT, color)
-                        if (row.have.isNotEmpty()) Text(row.have, style = urbanist(13.sp).copy(fontFeatureSettings = "tnum"), color = t.ink2, maxLines = 1, softWrap = false)
+                        if (row.have.isNotEmpty() && LocalDensity.current.fontScale <= 1.3f) Text(row.have, style = urbanist(13.sp).copy(fontFeatureSettings = "tnum"), color = t.ink2, maxLines = 1, softWrap = false)
                     }
                 }
                 BasicText(
