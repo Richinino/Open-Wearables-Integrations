@@ -5,6 +5,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_COOKIE, sessionKey, verifySessionToken } from "@/lib/session";
 
 const PUBLIC_FILES = new Set(["/robots.txt", "/favicon.ico", "/icon.svg"]);
+// Says only whether the server answers; the login page needs it before anyone is signed in.
+const STATUS_PATH = "/api/status";
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -12,7 +14,7 @@ export async function proxy(request: NextRequest) {
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-account-pathname", pathname);
   const next = () => NextResponse.next({ request: { headers: requestHeaders }, ...(mobile ? { headers: { "Cache-Control": "private, no-store" } } : {}) });
-  if (PUBLIC_FILES.has(pathname)) return next();
+  if (PUBLIC_FILES.has(pathname) || pathname === STATUS_PATH) return next();
 
   const authenticated = await verifySessionToken(
     sessionKey(process.env.SESSION_SECRET),

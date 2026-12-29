@@ -7,7 +7,7 @@ beforeEach(() => { vi.stubEnv("SESSION_SECRET", SECRET); vi.useFakeTimers({ toFa
 afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); });
 const request = (path: string, token?: string) => new NextRequest(`https://site.example.test${path}`, { headers: { ...(token ? { cookie: `owi_session=${token}` } : {}), "x-account-pathname": "/ucet" } });
 describe("proxy", () => {
-  it.each(["/login", "/registracia", "/zabudnute-heslo", "/nove-heslo/synthetic-token", "/icon.svg", "/robots.txt", "/api/mobile/login"])("keeps %s public", async (path) => { expect((await proxy(request(path))).headers.get("x-middleware-next")).toBe("1"); });
+  it.each(["/login", "/registracia", "/zabudnute-heslo", "/nove-heslo/synthetic-token", "/icon.svg", "/robots.txt", "/api/status", "/api/mobile/login"])("keeps %s public", async (path) => { expect((await proxy(request(path))).headers.get("x-middleware-next")).toBe("1"); });
   it("does not redirect login based on potentially revoked signed cookie", async () => { expect((await proxy(request("/login", await createSessionToken(SECRET, CLAIMS)))).headers.get("x-middleware-next")).toBe("1"); });
   it("denies protected paths and overwrites trusted pathname", async () => {
     expect((await proxy(request("/"))).headers.get("location")).toBe("https://site.example.test/login");
@@ -15,7 +15,7 @@ describe("proxy", () => {
     const allowed = await proxy(request("/kalendar", await createSessionToken(SECRET, CLAIMS)));
     expect(allowed.headers.get("x-middleware-request-x-account-pathname")).toBe("/kalendar");
   });
-  it.each(["/api/mobile", "/api/mobile/", "/api/mobile/login/", "/api/mobile/login-extra", "/api/mobile/login/nested", "/api/mobile/session", "/api/mobile/logout", "/api/data", "/api/entries/2026-10-20", "/api/other"])("keeps %s protected", async (path) => {
+  it.each(["/api/mobile", "/api/mobile/", "/api/mobile/login/", "/api/mobile/login-extra", "/api/mobile/login/nested", "/api/mobile/session", "/api/mobile/logout", "/api/data", "/api/entries/2026-10-20", "/api/status/extra", "/api/other"])("keeps %s protected", async (path) => {
     const response = await proxy(request(path));
     expect(response.status).toBe(401); expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(response.headers.has("access-control-allow-origin")).toBe(false);

@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { DM_Mono, Urbanist } from "next/font/google";
+import { MaintenanceGate } from "@/components/maintenance/maintenance-gate";
 import { THEME_SCRIPT } from "@/components/theme/theme";
 import "./globals.css";
 
@@ -36,7 +37,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
-      <body className="min-h-dvh">{children}</body>
+      <body className="min-h-dvh">
+        {children}
+        <MaintenanceGate />
+      </body>
     </html>
   );
 }
