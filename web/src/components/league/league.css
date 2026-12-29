@@ -1,0 +1,368 @@
+/*
+ * The family league. Two ideas carry the page:
+ *  - the night: your own sleep goal is the horizon, whoever reaches it rises and turns gold;
+ *  - the board: the numerals of the places stay, people move between them.
+ * Colours follow the site: violet = sleep, gold = movement and everything reached.
+ */
+:root {
+  --lg-sky-top: #e3e3f6; --lg-sky-low: #fbeed3;
+  --lg-ground: #e9e8f8; --lg-ground-low: #f8f8fc;
+  --lg-dawn: #f3c465; --lg-dawn-a: 0.75;
+  --lg-gold-1: #f6cf78; --lg-gold-2: #dc9f2c; --lg-gold-cut: #8a5c06; --lg-gold-rim: #a87413;
+  --lg-night-1: #8683ea; --lg-night-2: #5450c9; --lg-night-cut: #2f2c9a; --lg-night-rim: #4743b4;
+  --lg-gold-ink: #755200; --lg-star: #a77a1c; --lg-horizon: #b9841d;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --lg-sky-top: #0a0b14; --lg-sky-low: #1b1a37;
+    --lg-ground: #15152a; --lg-ground-low: #0f1017;
+    --lg-dawn: #e9b44c; --lg-dawn-a: 0.42;
+    --lg-gold-1: #f8d68c; --lg-gold-2: #dfa437; --lg-gold-cut: #7d5510; --lg-gold-rim: #f8d68c;
+    --lg-night-1: #8582e6; --lg-night-2: #4a47a8; --lg-night-cut: #23215f; --lg-night-rim: #a9a6f7;
+    --lg-gold-ink: #f3c768; --lg-star: #f3dcab; --lg-horizon: #e9b44c;
+  }
+}
+:root[data-theme="dark"] {
+  --lg-sky-top: #0a0b14; --lg-sky-low: #1b1a37;
+  --lg-ground: #15152a; --lg-ground-low: #0f1017;
+  --lg-dawn: #e9b44c; --lg-dawn-a: 0.42;
+  --lg-gold-1: #f8d68c; --lg-gold-2: #dfa437; --lg-gold-cut: #7d5510; --lg-gold-rim: #f8d68c;
+  --lg-night-1: #8582e6; --lg-night-2: #4a47a8; --lg-night-cut: #23215f; --lg-night-rim: #a9a6f7;
+  --lg-gold-ink: #f3c768; --lg-star: #f3dcab; --lg-horizon: #e9b44c;
+}
+
+/* ------------------------------------------------------------------ page and tiles */
+.lg-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px 20px; }
+.lg-trial { display: inline-flex; align-items: center; padding: 4px 11px; border: 1px dashed var(--line-strong); border-radius: 99px; font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.02em; color: var(--ink2); white-space: nowrap; }
+/* One DOM order, the phone's: the night, the board, then the quieter tiles. */
+.lg-page { display: grid; gap: 18px; grid-template-columns: minmax(0, 1fr); }
+.lg-page > * { min-width: 0; }
+@media (min-width: 720px) { .lg-page { grid-template-columns: repeat(2, minmax(0, 1fr)); } .lg-page > :is([data-area="night"], [data-area="board"], [data-area="family"], [data-area="rules"]) { grid-column: 1 / -1; } }
+@media (min-width: 1080px) {
+  .lg-page { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-areas: "night night family" "board board board" "steps hist rules"; }
+  .lg-page > [data-area] { grid-area: var(--area); }
+  .lg-page > [data-area="night"] { --area: night; } .lg-page > [data-area="board"] { --area: board; } .lg-page > [data-area="family"] { --area: family; }
+  .lg-page > [data-area="steps"] { --area: steps; } .lg-page > [data-area="hist"] { --area: hist; } .lg-page > [data-area="rules"] { --area: rules; }
+}
+.lg-page > div { display: grid; }
+.lg-tile { padding: 22px 20px; gap: 18px; container-type: inline-size; }
+@media (min-width: 640px) { .lg-tile { padding: 28px; } }
+.lg-tile-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; }
+.lg-aside { font-size: 12px; color: var(--ink2); }
+.lg-hint { font-size: 14px; line-height: 1.45; color: var(--ink2); text-wrap: pretty; }
+.lg-hint strong { color: var(--ink); font-weight: 600; }
+
+.lg-mark { flex: none; width: 24px; height: 24px; color: var(--ink2); }
+.lg-name { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lg-ico { flex: none; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; overflow: visible; }
+.lg-ico .g { fill: var(--hue, currentColor); stroke: var(--hue, currentColor); stroke-width: 1; }
+.lg-ico .o { stroke: var(--hue, currentColor); }
+.lg-ico[data-tone="sleep"] { --hue: var(--sleep); }
+.lg-ico[data-tone="move"] { --hue: var(--accent); }
+
+/* ------------------------------------------------------------------------- the night
+   Everything is placed from five lengths. The horizon is a parabola, so a body at x (0..1)
+   sits --sag * (2x-1)^2 lower than the middle and keeps its true distance to the goal.
+   --k = (2x-1)^2, --d = how far under the goal, 0..1 of --range. */
+.lg-night { overflow: hidden; container-type: inline-size; background: linear-gradient(180deg, var(--lg-sky-top) 0, var(--lg-sky-low) 330px); -webkit-backdrop-filter: none; backdrop-filter: none; isolation: isolate; }
+.lg-night-head { position: relative; z-index: 2; padding: 22px 20px 0; }
+.lg-night-head .row { display: flex; justify-content: space-between; gap: 12px; }
+.lg-say { margin-top: 12px; font-weight: 300; letter-spacing: -0.03em; line-height: 1.12; font-size: clamp(22px, 7.3cqw, 42px); text-wrap: balance; }
+.lg-say span { display: block; color: var(--ink2); }
+
+.lg-sky { --r: 21px; --lift: 40px; --h: 104px; --sag: 24px; --range: 112px; position: relative; }
+@container (min-width: 560px) { .lg-sky[data-size="full"] { --r: 30px; --lift: 58px; --h: 132px; --sag: 46px; --range: 176px; } }
+.lg-sky[data-empty] { --range: 62px; }
+@container (min-width: 560px) { .lg-sky[data-empty][data-size="full"] { --range: 96px; } }
+
+.lg-dawn { position: absolute; z-index: -1; left: -10%; right: -10%; top: calc(var(--h) - 120px); height: 240px; background: radial-gradient(50% 50% at 50% 50%, var(--lg-dawn), transparent); opacity: var(--lg-dawn-a); pointer-events: none; }
+.lg-ground { position: absolute; z-index: -1; left: 0; right: 0; top: calc(var(--h) + var(--sag) - 1px); bottom: -400px; background: linear-gradient(180deg, var(--lg-ground), var(--lg-ground-low) 300px); pointer-events: none; }
+.lg-arc { position: absolute; left: 0; width: 100%; height: var(--sag); top: calc(var(--h) + var(--at, 0) * var(--range)); overflow: visible; pointer-events: none; }
+.lg-arc path { fill: none; vector-effect: non-scaling-stroke; }
+.lg-arc.fill, .lg-arc.bloom { z-index: -1; }
+.lg-arc.fill path { fill: var(--lg-ground); }
+.lg-arc.bloom path { stroke: var(--lg-dawn); stroke-width: 18; stroke-opacity: 0.42; filter: blur(13px); }
+.lg-arc.bloom path + path { stroke-width: 5; stroke-opacity: 0.6; filter: blur(3px); }
+.lg-arc.line path { stroke: url(#lg-horizon); stroke-width: 1.75; }
+.lg-arc.scale path { stroke: var(--ink); stroke-opacity: 0.13; stroke-width: 1; }
+/* Scale labels stand on the border of two columns, where no body can ever be. */
+.lg-tick { position: absolute; left: calc(var(--tx) * 100%); top: calc(var(--h) + var(--sag) * var(--tk) + var(--at, 0) * var(--range)); transform: translate(-50%, calc(-100% - 3px)); font-size: 10px; line-height: 14px; color: var(--ink2); white-space: nowrap; }
+.lg-tick[data-goal] { color: var(--lg-gold-ink); }
+/* One small star for every family night in goal this week. */
+.lg-star { position: absolute; width: 3px; height: 3px; margin: -1.5px; border-radius: 50%; background: var(--lg-star); }
+.lg-star[data-big] { width: 4px; height: 4px; margin: -2px; }
+
+.lg-bodies { position: relative; display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); }
+.lg-body { position: relative; min-width: 0; padding: calc(var(--h) + var(--sag) * 0.4 + var(--range) + var(--r) + 30px) 4px 0; text-align: center; }
+.lg-body[data-me]::before { content: ""; position: absolute; z-index: -1; inset: calc(var(--h) + var(--sag)) 6px 0; border-radius: 22px; background: linear-gradient(180deg, transparent, color-mix(in oklab, var(--ink) 6%, transparent) 75%); }
+.lg-at { position: absolute; left: 50%; top: calc(var(--h) + var(--sag) * var(--k)); width: 0; height: 0; }
+.lg-orb-pos { position: absolute; left: 0; top: 0; transform: translateY(calc(var(--d) * var(--range))); }
+.lg-at[data-met] .lg-orb-pos { transform: translateY(calc(var(--lift) * -1)); }
+.lg-orb { position: absolute; max-width: none; width: calc(var(--r) * 3); height: calc(var(--r) * 3); left: calc(var(--r) * -1.5); top: calc(var(--r) * -1.5); overflow: visible; }
+.lg-orb-glow { position: absolute; width: calc(var(--r) * 5.4); height: calc(var(--r) * 5.4); left: calc(var(--r) * -2.7); top: calc(var(--r) * -2.7); border-radius: 50%; background: radial-gradient(closest-side, var(--lg-dawn), transparent); opacity: calc(var(--lg-dawn-a) * -0.3 + 0.52); }
+.lg-gap { position: absolute; left: 0; transform: translateX(-50%); top: calc(var(--r) + 6px); font-size: 12px; line-height: 16px; font-weight: 600; white-space: nowrap; color: var(--ink); }
+.lg-gap .short { display: none; }
+.lg-at[data-met] .lg-gap { top: auto; bottom: calc(var(--r) + 6px); color: var(--lg-gold-ink); }
+.lg-thread { position: absolute; left: -0.5px; top: 0; width: 1px; height: calc(var(--d) * var(--range)); background: linear-gradient(180deg, var(--lg-horizon), var(--lg-night-rim)); opacity: 0.6; }
+.lg-cloud { position: absolute; max-width: none; left: -30px; top: calc(var(--range) * 0.5 - 20px); width: 60px; height: 40px; fill: none; stroke: var(--ink2); stroke-width: 1.4; stroke-linecap: round; stroke-dasharray: 3 4; }
+.lg-asleep { position: absolute; left: calc(var(--r) * -1.35); top: calc(var(--range) * 0.5); opacity: 0.55; }
+.lg-asleep .lg-mark { max-width: none; width: calc(var(--r) * 2.7); height: calc(var(--r) * 2.7); }
+
+.lg-num { display: flex; flex-direction: column; align-items: center; padding-bottom: 14px; }
+.lg-num .who { display: flex; max-width: 100%; gap: 4px; font-size: 14px; align-items: baseline; }
+.lg-num .who .pl { color: var(--ink2); }
+.lg-dur { margin-top: 7px; font-weight: 300; letter-spacing: -0.045em; line-height: 1; white-space: nowrap; font-size: clamp(25px, 8.3cqw, 54px); }
+.lg-dur small { font-size: 0.5em; letter-spacing: -0.01em; font-weight: 400; margin-left: 0.2em; }
+.lg-num .sub { margin-top: 7px; font-size: 12px; line-height: 1.35; color: var(--ink2); }
+.lg-num .sub span { display: block; white-space: nowrap; }
+.lg-sky[data-many] .lg-dur { font-size: clamp(21px, 6.6cqw, 46px); }
+.lg-sky[data-many] .lg-body { padding-inline: 3px; }
+.lg-sky[data-many] .lg-num .who { font-size: 12px; letter-spacing: -0.015em; gap: 3px; }
+@container (max-width: 420px) {
+  .lg-sky[data-many] .lg-dur .min, .lg-sky[data-many] .lg-gap .long { display: none; }
+  .lg-sky[data-many] .lg-gap .short { display: inline; }
+}
+@container (min-width: 560px) {
+  .lg-sky[data-size="full"] .lg-num .who { font-size: 16px; }
+  .lg-num .sub, .lg-gap { font-size: 13px; }
+  .lg-sky[data-size="full"] .lg-num { padding-bottom: 20px; }
+  .lg-night-head { padding: 28px 30px 0; }
+  .lg-tick { font-size: 11px; }
+}
+.lg-tip { position: relative; display: flex; align-items: flex-start; gap: 10px; margin: auto 20px 0; padding: 14px 0 20px; border-top: 1px solid var(--line); }
+.lg-tip .lg-ico { width: 20px; height: 20px; }
+@container (min-width: 560px) { .lg-tip { margin-inline: 30px; padding: 18px 0 24px; } }
+
+/* Entrance: once per night and browser. The text is readable from the first frame. */
+.lg-sky[data-play] .lg-orb-rise { animation: lg-rise var(--t, 900ms) var(--ease-focal) var(--s, 0ms) both; }
+.lg-sky[data-play] .lg-orb .gold, .lg-sky[data-play] .lg-orb-glow { animation: lg-fade 260ms ease calc(var(--s, 0ms) + 210ms) backwards; }
+.lg-sky[data-play] .lg-dawn { animation: lg-dawn 900ms var(--ease-focal) 210ms backwards; }
+.lg-sky[data-play] :is(.lg-gap, .lg-thread) { animation: lg-fade 200ms ease 620ms backwards; }
+@keyframes lg-rise { from { transform: translateY(var(--from, 120px)); opacity: 0; } 25% { opacity: 1; } to { transform: none; } }
+@keyframes lg-fade { from { opacity: 0; } }
+@keyframes lg-dawn { from { opacity: 0.08; transform: scale(0.7); } }
+
+/* ------------------------------------------------------------------------- the board
+   Two layers in one grid cell. .lg-slots are the places: big numerals and hairlines that
+   never move. .lg-rows are the people: a row knows only its slot number and the reorder is
+   one CSS transition, so a tap in mid-flight simply retargets it. */
+.lg-stage { display: grid; grid-template-columns: minmax(0, 1fr); margin-block: 26px 12px; }
+.lg-stage > :not(.lg-keys) { margin-inline: 4px; }
+.lg-stage-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 14px; }
+.lg-stage-head h2 { font-size: 40px; white-space: nowrap; }
+.lg-stage-about { min-height: 40px; margin-top: 8px; font-size: 14px; color: var(--ink2); text-wrap: pretty; }
+
+.lg-board { --row-h: 94px; --rank-w: 58px; --name: 27px; --value: 38px; position: relative; display: grid; margin-top: 6px; }
+.lg-slots, .lg-rows { grid-area: 1 / 1; }
+.lg-slot { position: relative; height: var(--row-h); display: flex; align-items: center; }
+.lg-slot::after { content: ""; position: absolute; left: var(--rank-w); right: 0; bottom: 0; height: 1px; background: var(--line-strong); }
+.lg-rows { position: relative; }
+.lg-row { position: absolute; inset: 0 0 auto var(--rank-w); height: var(--row-h); transform: translateY(calc(var(--slot) * 100%)); z-index: calc(10 - var(--slot)); transition: transform 420ms var(--ease-out); }
+.lg-row-in { height: 100%; display: flex; flex-direction: column; justify-content: center; gap: 9px; }
+
+/* The numeral of a place rolls only when the place itself changes (1. 2. 3. -> 1. 1. 3.). */
+.lg-rank { display: block; overflow: hidden; height: 0.86em; font-size: calc(var(--row-h) * var(--num, 0.98)); line-height: 0.86; font-weight: 300; letter-spacing: -0.05em; opacity: 0.66; transition: opacity 260ms ease; }
+.lg-rank[data-me="true"] { opacity: 1; }
+.lg-rank > span { display: flex; flex-direction: column; transform: translateY(calc(var(--n) * -100% / 7)); transition: transform 420ms var(--ease-out); }
+.lg-rank b { display: block; height: 0.86em; font-weight: inherit; }
+.lg-rank b i { display: inline-block; font-style: normal; transform: scale(0.4); transform-origin: 0.06em 62%; }
+
+.lg-l1, .lg-l2 { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.lg-l1 { height: calc(var(--value) * 0.9); }
+.lg-l2 { height: 24px; font-size: 13px; color: var(--ink2); }
+.lg-who { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.lg-board .lg-name { position: relative; overflow: visible; font-size: var(--name); font-weight: 400; letter-spacing: -0.02em; line-height: 1.1; }
+.lg-board .lg-name[data-long] { font-size: calc(var(--name) * 0.8); overflow: hidden; }
+.lg-row[data-me="true"] .lg-name { font-weight: 700; }
+.lg-was { font-family: var(--font-mono); font-size: 12px; color: var(--ink2); white-space: nowrap; }
+.lg-val { flex: none; font-size: var(--value); font-weight: 300; letter-spacing: -0.04em; line-height: 0.9; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.lg-val small { font-size: max(14px, 0.4em); font-weight: 500; letter-spacing: 0; color: var(--ink2); margin-left: 0.2em; }
+.lg-diff { flex: none; margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.lg-row[data-me="true"] .lg-diff { color: var(--ink); font-weight: 600; }
+.lg-sub { display: flex; align-items: center; gap: 10px; min-width: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.lg-crowns { display: flex; align-items: center; gap: 5px; }
+.lg-crowns .lg-ico { display: block; width: 22px; height: 22px; }
+.lg-crowns[data-many] { gap: 2px; }
+.lg-crowns[data-many] .lg-ico { width: 18px; height: 18px; }
+.lg-won .lg-ico { display: block; width: 26px; height: 26px; margin-top: -4px; }
+.lg-long { display: none; }
+
+/* The hairline of a row is also its measure: how much of the best, or of the 27 points. */
+.lg-measure { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; }
+.lg-measure > * { position: absolute; inset: 0; opacity: 0; transition: opacity 200ms ease, clip-path 420ms var(--ease-out); }
+.lg-measure .one { border-radius: 2px; background: var(--sleep); clip-path: inset(0 calc(100% - var(--v) * 100%) 0 0 round 2px); }
+.lg-board[data-tone="move"] .one { background: var(--accent); }
+.lg-measure .six { display: flex; gap: 2px; clip-path: inset(0); }
+.lg-measure .six i { height: 100%; border-radius: 1px; background: var(--sleep); width: calc(var(--p) * 100% - 2px); }
+.lg-measure .six i[data-tone="move"] { background: var(--accent); }
+.lg-board[data-tone="mix"] .six, .lg-board:not([data-tone="mix"]) .one { opacity: 1; }
+
+/* Monday to Sunday: columns for amounts, dots for "did / did not". */
+.lg-days { display: flex; align-items: flex-end; gap: 3px; height: 20px; color: var(--sleep); }
+.lg-board[data-tone="move"] .lg-days { color: var(--accent); }
+.lg-days i { width: 6px; border-radius: 2px 2px 1px 1px; background: currentColor; height: calc(var(--h) * 100%); }
+.lg-days i[data-off] { height: 2px; background: var(--line-strong); }
+.lg-days[data-dots] { align-items: center; gap: 4px; }
+.lg-days[data-dots] i { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid currentColor; }
+.lg-days[data-dots] i[data-no] { background: none; border-color: var(--ink2); opacity: 0.55; }
+.lg-days[data-dots] i[data-off] { width: 9px; height: 2px; border: 0; border-radius: 1px; }
+
+/* Text that changes with the view: a new element each time, so a quick second tap just
+   replaces it. All cells together, never staggered: this is seen daily. */
+.lg-swap { display: inline-flex; align-items: center; gap: inherit; animation: lg-swap 200ms var(--ease-out) backwards; }
+p > .lg-swap { display: block; }
+.lg-val .lg-swap { display: inline-block; }
+@keyframes lg-swap { from { opacity: 0; transform: translateY(5px); } }
+
+.lg-word { min-height: 104px; margin: 18px 0 14px; }
+.lg-word .lead { font-size: 23px; line-height: 1.2; letter-spacing: -0.02em; text-wrap: balance; }
+.lg-word .lead strong { font-weight: 700; }
+.lg-word .way { margin-top: 6px; font-size: 15px; line-height: 1.4; color: var(--ink2); text-wrap: pretty; }
+
+/* Navigation and crown table in one: every key says what it shows and who holds it. The
+   inverted copy on top is clipped to the pressed cell, so moving the clip slides the pill and
+   recolours the text at the same pixel. */
+.lg-keys { position: relative; padding: 6px; }
+.lg-keys-in { position: relative; }
+.lg-keygrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 60px; grid-auto-flow: column; grid-template-rows: repeat(4, 60px); }
+.lg-key { display: flex; align-items: center; gap: 11px; padding: 0 12px; min-width: 0; width: 100%; height: 100%; border-radius: 20px; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.lg-key[data-key="week"] { grid-area: 1 / 1 / 2 / 3; }
+.lg-key > * { transition: transform 160ms var(--ease-out); }
+button.lg-key:active > * { transform: scale(0.97); }
+.lg-key .lg-ico { width: 28px; height: 28px; }
+.lg-key .t { min-width: 0; display: block; }
+.lg-key .t b { display: block; font-size: 15px; font-weight: 600; line-height: 1.2; }
+.lg-key .t span { display: block; font-size: 13px; line-height: 1.3; color: var(--ink2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lg-lit { position: absolute; inset: 0; pointer-events: none; background: var(--ink); color: var(--bg); transition: clip-path 300ms var(--ease-out); clip-path: inset(calc(var(--row) * 25% + 1px) calc((1 - var(--to)) * 50% + 1px) calc((3 - var(--row)) * 25% + 1px) calc(var(--col) * 50% + 1px) round 20px); }
+.lg-lit .t span { color: inherit; opacity: 0.8; }
+.lg-lit .lg-ico[data-tone] { --hue: currentColor; }
+@media (hover: hover) and (pointer: fine) { button.lg-key:hover { background: color-mix(in oklab, var(--ink) 6%, transparent); } }
+
+/* A long name needs the room more than yesterday's place does. */
+@media (max-width: 639px) { .lg-name[data-long] ~ .lg-was { display: none; } }
+@media (max-width: 374px) {
+  .lg-board { --num: 0.9; --rank-w: 52px; --name: 25px; --value: 35px; }
+  .lg-key { padding: 0 9px; gap: 9px; }
+}
+@media (min-width: 640px) {
+  .lg-board { --row-h: 122px; --rank-w: 88px; --name: 36px; --value: 52px; }
+  .lg-stage-head h2 { font-size: 56px; }
+  .lg-stage-about { min-height: 0; font-size: 15px; }
+  .lg-l2 { font-size: 15px; height: 28px; }
+  .lg-board .lg-mark { width: 30px; height: 30px; }
+  .lg-was { font-size: 13px; }
+  .lg-long { display: inline; }
+  .lg-short { display: none; }
+  .lg-crowns { gap: 7px; }
+  .lg-crowns .lg-ico { width: 26px; height: 26px; }
+  .lg-days { height: 24px; gap: 4px; }
+  .lg-days i { width: 8px; }
+  .lg-days[data-dots] i, .lg-days[data-dots] i[data-off] { width: 11px; }
+  .lg-days[data-dots] i { height: 11px; }
+  .lg-word { min-height: 84px; margin-block: 22px 18px; }
+  .lg-word .lead { font-size: 28px; }
+  .lg-word .way { font-size: 16px; }
+}
+@media (min-width: 1000px) {
+  .lg-stage { grid-template-columns: minmax(0, 1fr) 372px; column-gap: 56px; margin-block: 34px 16px; }
+  .lg-stage > :not(.lg-keys) { grid-column: 1; }
+  .lg-stage-head { justify-content: flex-start; gap: 22px; }
+  .lg-board { --row-h: 134px; --rank-w: 116px; --name: 42px; --value: 66px; margin-top: 12px; }
+  .lg-row-in { gap: 13px; }
+  .lg-board .lg-mark { width: 34px; height: 34px; }
+  .lg-who { gap: 13px; }
+  .lg-won .lg-ico { width: 36px; height: 36px; }
+  .lg-word { min-height: 72px; }
+  .lg-word .lead { font-size: 30px; }
+  .lg-word .way { font-size: 17px; }
+  .lg-keys { grid-column: 2; grid-row: 2; margin-top: 12px; align-self: stretch; }
+  .lg-keys-in, .lg-keygrid { height: 100%; }
+  .lg-keygrid { grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(7, minmax(52px, 1fr)); grid-auto-flow: row; }
+  .lg-key { padding: 0 18px 0 14px; gap: 14px; border-radius: 22px; }
+  .lg-key[data-key="week"] { grid-area: auto; }
+  .lg-key .t { flex: 1; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .lg-key .t b { flex: none; font-size: 16px; }
+  .lg-key .t span { font-size: 15px; }
+  .lg-lit { clip-path: inset(calc(var(--i) * 100% / 7 + 1px) 1px calc((6 - var(--i)) * 100% / 7 + 1px) 1px round 22px); }
+}
+
+/* The entrance of the day: yesterday's order, then people move to today's places. Removing
+   data-intro at any moment lands in the final state through the ordinary transitions. */
+.lg-board[data-intro] .lg-row-in { animation: lg-row-in 360ms var(--ease-out) backwards; animation-delay: var(--delay); }
+.lg-board[data-intro="yesterday"] :is(.lg-val, .lg-diff, .lg-was) { opacity: 0; }
+.lg-board[data-intro="yesterday"] .lg-measure > * { clip-path: inset(0 100% 0 0); }
+.lg-board[data-intro="yesterday"] :is(.lg-row, .lg-rank, .lg-measure > *) { transition: none; }
+.lg-board[data-intro="today"] .lg-row { transition: transform 620ms var(--ease-in-out); }
+.lg-board[data-intro="today"] :is(.lg-val, .lg-diff, .lg-was) { transition: opacity 260ms ease 320ms; }
+.lg-board[data-intro="today"] .lg-measure > * { transition: clip-path 700ms var(--ease-focal) 280ms; }
+.lg-board[data-intro] .lg-swap { animation: none; }
+@keyframes lg-row-in { from { opacity: 0; transform: translateY(8px); } }
+/* A crown changes hands: the clone flies in this layer (board-motion.ts). */
+.lg-fx { position: absolute; inset: 0; z-index: 20; pointer-events: none; }
+.lg-fx > * { position: absolute; left: 0; top: 0; }
+.lg-fx .ring { border-radius: 50%; border: 1.5px solid var(--accent); }
+
+/* -------------------------------------------------------------------- family constellation */
+.lg-fam-fig { display: flex; align-items: baseline; gap: 10px; }
+.lg-fam-fig b { font-size: 60px; font-weight: 300; letter-spacing: -0.045em; line-height: 0.95; }
+.lg-fam-fig span { font-size: 15px; color: var(--ink2); }
+.lg-sky-map { display: flex; flex-direction: column; flex: 1; }
+.lg-const { position: relative; flex: 1 0 118px; max-height: 420px; }
+.lg-const > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: none; }
+.lg-const > svg path { stroke: var(--lg-horizon); stroke-width: 1.25; vector-effect: non-scaling-stroke; opacity: 0.7; }
+.lg-const > svg path.next { stroke: var(--ink2); stroke-dasharray: 3 5; }
+.lg-node { position: absolute; width: 30px; height: 30px; margin: -15px; }
+.lg-node svg { width: 30px; height: 30px; overflow: visible; }
+.lg-node .bg { fill: var(--surface); }
+.lg-node[data-next]::before { content: ""; position: absolute; inset: 5px; border-radius: 50%; border: 1.5px dashed var(--ink2); background: var(--surface); }
+.lg-weekdays { display: grid; grid-template-columns: repeat(7, 1fr); margin-top: 8px; text-align: center; font-size: 11px; color: var(--ink2); }
+.lg-weekdays .today { color: var(--ink); font-weight: 500; }
+.lg-chain { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 14px; color: var(--ink2); }
+.lg-chain strong { color: var(--ink); font-weight: 600; }
+.lg-chain svg { flex: none; height: 18px; fill: none; stroke: var(--accent); stroke-width: 1.75; }
+
+/* ------------------------------------------------------------ most steps, history, rules */
+.lg-steps { display: grid; gap: 14px; }
+.lg-steps li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px 10px; align-items: center; }
+.lg-steps .who { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 15px; }
+.lg-steps .v { font-size: 22px; letter-spacing: -0.02em; line-height: 1; }
+.lg-steps .b { grid-column: 1 / -1; height: 4px; border-radius: 2px; background: var(--track); overflow: hidden; }
+.lg-steps .b i { display: block; height: 100%; border-radius: 2px; background: var(--accent); }
+.lg-hist { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.lg-hist th, .lg-hist td { padding: 12px 4px; text-align: center; font-weight: 400; border-top: 1px solid var(--line); }
+.lg-hist thead th { border-top: 0; padding-top: 0; vertical-align: bottom; }
+.lg-hist thead .p { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; }
+.lg-hist thead .lg-name { max-width: 100%; }
+.lg-hist th:first-child { width: 98px; text-align: left; font-size: 13px; letter-spacing: -0.01em; color: var(--ink2); padding-inline: 0; }
+.lg-hist .n { position: relative; display: inline-block; font-size: 24px; font-weight: 300; letter-spacing: -0.03em; line-height: 24px; color: var(--ink2); }
+.lg-hist .n[data-win] { color: var(--ink); padding-top: 6px; }
+.lg-hist .n svg { position: absolute; left: 50%; top: -8px; width: 18px; height: 12px; margin-left: -9px; fill: var(--accent); }
+.lg-more { border-top: 1px solid var(--line); }
+.lg-more summary { min-height: 52px; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 15px; font-weight: 600; cursor: pointer; list-style: none; border-radius: 10px; }
+.lg-more summary::-webkit-details-marker { display: none; }
+.lg-more summary svg { flex: none; transition: transform 180ms var(--ease-out); }
+.lg-more[open] summary svg { transform: rotate(180deg); }
+.lg-more ul { display: grid; gap: 8px; padding: 0 0 16px; font-size: 14px; line-height: 1.45; color: var(--ink2); }
+.lg-more li strong { color: var(--ink); font-weight: 600; }
+
+/* -------------------------------------------------------------------- tile on the overview */
+.lg-mini { overflow: hidden; background: linear-gradient(180deg, var(--lg-sky-top), var(--lg-sky-low) 190px); -webkit-backdrop-filter: none; backdrop-filter: none; isolation: isolate; container-type: inline-size; }
+.lg-mini-head { position: relative; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; padding: 22px 22px 0; }
+.lg-sky[data-size="mini"] { --r: 13px; --lift: 24px; --h: 50px; --sag: 12px; --range: 50px; }
+.lg-sky[data-size="mini"] .lg-body { padding-top: calc(var(--h) + var(--sag) * 0.4 + var(--range) + var(--r) + 10px); }
+.lg-sky[data-size="mini"] .lg-dawn { top: calc(var(--h) - 70px); height: 140px; }
+.lg-sky[data-size="mini"] .lg-num .who { font-size: 13px; }
+.lg-sky[data-size="mini"] .lg-dur { font-size: clamp(21px, 6.9cqw, 28px); margin-top: 5px; }
+/* Next to the morning summary the tile is taller, so the sky grows instead of the gap. */
+@media (min-width: 1024px) { .lg-sky[data-size="mini"] { --r: 20px; --lift: 36px; --h: 88px; --sag: 22px; --range: 104px; } .lg-sky[data-size="mini"] .lg-dawn { top: calc(var(--h) - 100px); height: 200px; } }
+.lg-mini-foot { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: auto 22px 0; padding: 13px 0 18px; border-top: 1px solid var(--line); font-size: 14px; color: var(--ink2); }
+.lg-mini-foot strong { color: var(--ink); font-weight: 600; }
+
+/* Less motion: order, crown and pill change at once; the text keeps its fade. */
+@media (prefers-reduced-motion: reduce) {
+  .lg-sky[data-play] * { animation: none !important; }
+  .lg-sky[data-play] .lg-orb-pos { animation: lg-fade 200ms ease backwards !important; }
+  .lg-row, .lg-rank > span, .lg-measure > *, .lg-lit, .lg-more summary svg { transition: none !important; }
+  .lg-swap { animation-name: lg-fade; }
+  button.lg-key:active > * { transform: none; opacity: 0.7; }
+}

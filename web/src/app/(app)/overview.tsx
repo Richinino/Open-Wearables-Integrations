@@ -27,6 +27,9 @@ import {
 } from "@/lib/scores";
 import type { Dataset } from "@/lib/types";
 import { useAccount } from "@/lib/account-context";
+import { useLeague } from "@/lib/use-league";
+import { LeagueDefs } from "@/components/league/marks";
+import { LeagueTile } from "@/components/league/overview-tile";
 
 /**
  * The overview. Before 15:00 local time it leads with the day score (Readiness, Sleep
@@ -35,6 +38,7 @@ import { useAccount } from "@/lib/account-context";
  */
 function Overview({ dataset, now, override }: { dataset: Dataset; now: Date; override: string | null }) {
   const account = useAccount();
+  const { league } = useLeague();
   const byDay = useMemo(() => indexByDay(dataset.days), [dataset.days]);
   const tz = dataset.timezone;
   const preferredMode = account?.dataAccount.settings.overview_mode === "morning" ? "rano" : null;
@@ -66,6 +70,7 @@ function Overview({ dataset, now, override }: { dataset: Dataset; now: Date; ove
         Prehľad · {morning ? "ráno" : "večer"}
         {isToday ? "" : ` · ${formatDay(date)}`}
       </h1>
+      {league && <LeagueDefs />}
       {alert && <NightBanner alert={alert} />}
 
       <div className="grid gap-[18px] md:grid-cols-[minmax(0,1fr)_minmax(0,1.8fr)] xl:grid-cols-[minmax(0,1fr)_minmax(0,1.8fr)_minmax(0,1fr)]">
@@ -74,6 +79,8 @@ function Overview({ dataset, now, override }: { dataset: Dataset; now: Date; ove
         ) : (
           <EveningTile dataset={dataset} day={day} date={date} isToday={isToday} />
         )}
+        {/* On a phone the family's night comes right under the score, not six tiles lower. */}
+        {league && <div className="grid min-w-0 md:hidden"><LeagueTile league={league} /></div>}
         <div className="flex min-w-0 flex-col gap-[18px]">
           <StepsTile {...todayProps} />
           <Minis {...todayProps} />
@@ -96,7 +103,14 @@ function Overview({ dataset, now, override }: { dataset: Dataset; now: Date; ove
         </div>
       )}
 
-      <SummaryTile morning={morning} sentence={sentence} insights={observations} />
+      {league ? (
+        <div className="grid gap-[18px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
+          <div className="hidden min-w-0 md:grid"><LeagueTile league={league} /></div>
+          <SummaryTile morning={morning} sentence={sentence} insights={observations} />
+        </div>
+      ) : (
+        <SummaryTile morning={morning} sentence={sentence} insights={observations} />
+      )}
       <WeekTile dataset={dataset} date={date} isToday={isToday} />
 
       <HeatmapTile dataset={dataset} date={date} />
