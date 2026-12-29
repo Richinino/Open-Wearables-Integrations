@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { DETAIL_NAV, isActive, ROUTES } from "./nav";
+import { DETAIL_NAV, isActive, phoneTabs, ROUTES } from "./nav";
 
 describe("isActive", () => {
   it("marks the overview only on the home page", () => {
@@ -26,5 +26,14 @@ describe("isActive", () => {
     expect(isActive("/spanok", ROUTES.sleep)).toBe(true);
     expect(isActive("/spanok/x", ROUTES.sleep)).toBe(true);
     expect(isActive("/spanokx", ROUTES.sleep)).toBe(false);
+  });
+});
+
+describe("phoneTabs", () => {
+  const labels = (league: boolean) => phoneTabs(league).map((item) => item.label);
+
+  it("shows the league only to those who have one, in the last tab", () => {
+    expect(labels(false)).toEqual(["Prehľad", "Kalendár", "Spánok", "Tréningy"]);
+    expect(labels(true)).toEqual(["Prehľad", "Kalendár", "Spánok", "Liga"]);
   });
 });

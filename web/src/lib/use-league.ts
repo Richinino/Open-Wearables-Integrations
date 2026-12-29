@@ -25,7 +25,8 @@ export function useLeague(): { league: League | undefined; available: boolean | 
   const { data, error } = useSWR<LeagueAnswer, Error>(
     key,
     (value: readonly [string, string, number]) => fetchLeague(value[0], { actorId: value[1], dataAccountId: value[1], viewOnly: false, sessionVersion: value[2] }),
-    { refreshInterval: REFRESH_INTERVAL_MS, revalidateOnFocus: true },
+    // No league, nothing to poll for; coming back to the page still asks again.
+    { refreshInterval: (latest) => (latest?.available ? REFRESH_INTERVAL_MS : 0), revalidateOnFocus: true },
   );
   return { league: data?.available ? data.league : undefined, available: account && !active ? false : data?.available, error };
 }

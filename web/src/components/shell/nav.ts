@@ -11,6 +11,7 @@ export const ROUTES = {
   workouts: "/treningy",
   longTerm: "/dlhodobe",
   entries: "/zapis",
+  league: "/liga",
   /** /zapis with one day open, e.g. from the day page. */
   entryFor: (date: string) => `/zapis?den=${date}`,
   day: (date: string) => `/den/${date}`,
@@ -36,6 +37,20 @@ export const DETAIL_NAV: NavItem[] = [
   { href: ROUTES.longTerm, label: "Dlhodobé", note: "VO2max, vek tela, rekordy" },
   { href: ROUTES.entries, label: "Zápis", note: "doplň čísla zo Samsungu" },
 ];
+
+/** The family league; only accounts owi shows it to get the link (use-league.ts). */
+export const LEAGUE_NAV: NavItem = { href: ROUTES.league, label: "Liga", note: "poradie, koruny, rodinný cieľ" };
+
+const TAB_ROUTES: string[] = [ROUTES.overview, ROUTES.calendar, ROUTES.sleep, ROUTES.workouts];
+
+/**
+ * The four phone tabs. The league takes the last one and workouts move under "Viac":
+ * the other tabs keep their places when the answer about the league arrives.
+ */
+export function phoneTabs(league: boolean): NavItem[] {
+  const tabs = TAB_ROUTES.map((href) => [...PRIMARY_NAV, ...DETAIL_NAV].find((item) => item.href === href)!);
+  return league ? [...tabs.slice(0, 3), LEAGUE_NAV] : tabs;
+}
 
 /** Routes reached from overview tiles that have no menu entry of their own. */
 export const TILE_ONLY_NAV: NavItem[] = [

@@ -15,7 +15,8 @@ import { useAccount } from "@/lib/account-context";
 import { exitView } from "@/app/(app)/admin/actions";
 import { ActionForm } from "@/components/admin/form";
 import { accountName } from "@/components/admin/helpers";
-import { DETAIL_NAV, isActive, PRIMARY_NAV, ROUTES, TILE_ONLY_NAV, visibleDetailNav } from "./nav";
+import { useLeague } from "@/lib/use-league";
+import { isActive, LEAGUE_NAV, phoneTabs, PRIMARY_NAV, ROUTES, TILE_ONLY_NAV, visibleDetailNav } from "./nav";
 
 /** Current time, refreshed every minute so relative labels and the day mode stay honest. */
 export function useNow() {
@@ -187,12 +188,11 @@ const TAB_ICONS: Record<string, string> = {
   [ROUTES.calendar]: "M4 9h16M8 3v4m8-4v4M5.5 5h13A1.5 1.5 0 0 1 20 6.5v12a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5v-12A1.5 1.5 0 0 1 5.5 5Z",
   [ROUTES.sleep]: "M19.5 14.2A7.8 7.8 0 0 1 9.8 4.5a7.8 7.8 0 1 0 9.7 9.7Z",
   [ROUTES.workouts]: "M3 12h4l2.5-6 4 12 2.5-6h5",
+  [ROUTES.league]: "m4 8 4 4 4-7 4 7 4-4-1.6 9H5.6L4 8Zm2 12h12",
 };
 
-const TABS = [PRIMARY_NAV[0], PRIMARY_NAV[1], DETAIL_NAV[0], DETAIL_NAV[3]];
-
 /** Phone navigation: four tabs and "Viac" with the rest and the logout. */
-function TabBar({ pathname }: { pathname: string }) {
+function TabBar({ pathname, league }: { pathname: string; league: boolean }) {
   const context = useAccount();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLElement>(null);
@@ -200,7 +200,8 @@ function TabBar({ pathname }: { pathname: string }) {
   const id = useId();
   const close = useCallback(() => setOpen(false), []);
   useDismiss(open, close, ref, more);
-  const extra = [...visibleDetailNav(context?.dataAccount.has_samsung ?? false, context?.viewOnly ?? false).filter((item) => !TABS.includes(item)), ...TILE_ONLY_NAV];
+  const tabs = phoneTabs(league);
+  const extra = [...visibleDetailNav(context?.dataAccount.has_samsung ?? false, context?.viewOnly ?? false).filter((item) => !tabs.includes(item)), ...TILE_ONLY_NAV];
   const moreActive = extra.some((item) => isActive(pathname, item.href));
 
   const tab = (active: boolean) =>
@@ -239,7 +240,7 @@ function TabBar({ pathname }: { pathname: string }) {
         </div>
       )}
       <div className="glass flex px-1" style={{ borderRadius: 24, background: "color-mix(in oklab, var(--surface) 88%, transparent)" }}>
-        {TABS.map((item) => {
+        {tabs.map((item) => {
           const active = isActive(pathname, item.href);
           return (
             <Link key={item.href} href={item.href} aria-current={active ? "page" : undefined} className={tab(active)}>
@@ -268,6 +269,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const context = useAccount();
   const pathname = usePathname();
   const { dataset, error, isValidating } = useDataset();
+  const league = useLeague().available === true;
   const now = useNow();
   const today = dataset ? todayIn(dataset.timezone, now) : null;
 
@@ -289,6 +291,12 @@ export function Shell({ children }: { children: React.ReactNode }) {
                 </Link>
               ))}
               <DetailMenu pathname={pathname} />
+              {/* Last, so nothing in the menu moves when the answer about the league arrives. */}
+              {league && (
+                <Link href={LEAGUE_NAV.href} aria-current={isActive(pathname, LEAGUE_NAV.href) ? "page" : undefined} className="pill">
+                  {LEAGUE_NAV.label}
+                </Link>
+              )}
             </nav>
           </div>
           <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
@@ -309,7 +317,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         {context?.viewOnly && <aside role="status" aria-label="Prezeranie cudzieho účtu" className="flex min-w-0 flex-col gap-3 rounded-2xl border border-warn bg-warn-bg p-4 sm:flex-row sm:items-center sm:justify-between"><div className="min-w-0"><p className="break-words font-semibold">Prezeráš účet {accountName(context.dataAccount)}</p><p className="text-sm text-ink2">Iba na čítanie · zmeny a zápisy sú zamknuté.</p></div><ActionForm action={exitView} submit="Späť na môj účet" /></aside>}
         <main className="flex min-w-0 flex-col gap-[18px]">{children}</main>
       </div>
-      {context?.account.status !== "pending" && <TabBar pathname={pathname} />}
+      {context?.account.status !== "pending" && <TabBar pathname={pathname} league={league} />}
     </div>
   );
 }
