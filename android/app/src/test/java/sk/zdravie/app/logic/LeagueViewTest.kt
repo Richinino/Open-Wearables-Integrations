@@ -27,7 +27,7 @@ class LeagueViewTest {
     @Test fun `bends only names with a safe ending`() {
         assertEquals(listOf("Janu", "mamu", "Ocka", "Petra", "Tomáša"), listOf("Jana" to "female", "mama" to "female", "Ocko" to "male", "Peter" to "male", "Tomáš" to "male")
             .map { LeagueView.accusative(it.first, it.second) })
-        assertEquals(List(5) { null }, listOf("Richi" to "male", "Ingrid" to "female", "Jana" to null, "Jana M." to "female", "🦊" to "male")
+        assertEquals(List(5) { null }, listOf("Toni" to "male", "Ingrid" to "female", "Jana" to null, "Jana M." to "female", "🦊" to "male")
             .map { LeagueView.accusative(it.first, it.second) })
     }
 
@@ -73,7 +73,7 @@ class LeagueViewTest {
         assertEquals("Na 1. miesto ti chýbajú 4 body. Dĺžka spánku · tu na lídra strácaš 2 body.", say(league(), null))
         assertEquals("Na 1. miesto ti chýba asi 35 minút spánku v priemere na noc. Ráta sa 5 najlepších nocí, zatiaľ máš 4.", say(league(), Discipline.DURATION))
         assertTrue(say(league(), Discipline.REGULARITY).contains("Na 1. miesto ti chýba 12 bodov pravidelnosti."))
-        assertTrue(say(league().rename("p1", "Richi", "male"), null).contains("Na 1. miesto ti chýbajú 4 body."))
+        assertTrue(say(league().rename("p1", "Toni", "male"), null).contains("Na 1. miesto ti chýbajú 4 body."))
     }
 
     @Test fun `translates percentage point gaps only with a personal baseline`() {
