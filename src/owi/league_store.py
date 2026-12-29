@@ -5,8 +5,8 @@ entries.py: SQLite's rollback journal, a connection per call, short transactions
 retries while the other side holds the lock. Reading opens the file read-only; a store that
 does not exist yet reads as switched off and is not created.
 
-People are kept by account id. The store holds no health data beyond the results of the weeks
-and the board of the running one, exactly as the web gets it.
+People are kept by account id. Private movement baselines are stored separately from
+the public board and in each player's own closed row.
 """
 
 from __future__ import annotations
@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS week_rows (
     account_id TEXT,
     place INTEGER NOT NULL,
     points INTEGER,
+    details TEXT,
     UNIQUE (start, account_id)
 );
 """
@@ -65,6 +66,8 @@ class ClosedRow:
     account_id: str | None  # None, without points, once the account was deleted
     place: int
     points: int | None
+    # None for legacy rows and deleted accounts, {} when legacy totals did not match.
+    details: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -87,6 +90,7 @@ class LeagueState:
     family: FamilyState = FamilyState()
     weeks: tuple[ClosedWeek, ...] = ()  # newest first, at most HISTORY_WEEKS
     board: dict[str, Any] | None = None
+    baselines: dict[str, dict[str, float]] = field(default_factory=dict)
 
 
 def league_path(data_dir: Path) -> Path:
@@ -153,7 +157,14 @@ def _weeks(db: sqlite3.Connection, limit: int) -> tuple[ClosedWeek, ...]:
         ClosedWeek(
             date.fromisoformat(week["start"]),
             tuple(
-                ClosedRow(row["account_id"], row["place"], row["points"])
+                ClosedRow(
+                    row["account_id"],
+                    row["place"],
+                    row["points"],
+                    json.loads(row["details"])
+                    if "details" in row.keys() and row["details"] is not None
+                    else None,
+                )
                 for row in db.execute(
                     "SELECT * FROM week_rows WHERE start = ? ORDER BY place, rowid",
                     (week["start"],),
@@ -177,6 +188,7 @@ def _state(db: sqlite3.Connection) -> LeagueState:
         family=FamilyState(*values.get("family", ())),
         weeks=_weeks(db, HISTORY_WEEKS),
         board=values.get("board"),
+        baselines=values.get("baselines", {}),
     )
 
 
@@ -234,6 +246,7 @@ class LeagueStore:
         closed: Sequence[ClosedWeek],
         deleted: Iterable[str],
         now: datetime,
+        backfill: Sequence[ClosedWeek] = (),
     ) -> bool:
         """Store the outcome of a run that started from `state.revision`; False, and nothing
         stored, when the league changed meanwhile. `state.weeks` is ignored: weeks are only
@@ -242,16 +255,31 @@ class LeagueStore:
         def work(db: sqlite3.Connection) -> bool:
             if _values(db).get("revision", 0) != state.revision:
                 return False
+            if "details" not in {row["name"] for row in db.execute("PRAGMA table_info(week_rows)")}:
+                db.execute("ALTER TABLE week_rows ADD COLUMN details TEXT")
             for week in closed:
                 start = week.start.isoformat()
                 stamp = now.astimezone(UTC).isoformat()
                 db.execute("INSERT INTO weeks (start, closed_at) VALUES (?, ?)", (start, stamp))
                 db.executemany(
                     "INSERT INTO week_rows (start, account_id, place, points) VALUES (?, ?, ?, ?)",
-                    [(start, *astuple(row)) for row in week.rows],
+                    [(start, row.account_id, row.place, row.points) for row in week.rows],
                 )
+            # Only fill an empty slot. Neither a later sync nor a rules change can
+            # replace an archived result, even if an old week was queued again.
             db.executemany(
-                "UPDATE week_rows SET account_id = NULL, points = NULL WHERE account_id = ?",
+                "UPDATE week_rows SET details = ? "
+                "WHERE start = ? AND account_id = ? AND details IS NULL",
+                [
+                    (json.dumps(row.details or {}), week.start.isoformat(), row.account_id)
+                    for week in (*closed, *backfill)
+                    for row in week.rows
+                    if row.account_id is not None
+                ],
+            )
+            db.executemany(
+                "UPDATE week_rows SET account_id = NULL, points = NULL, details = NULL "
+                "WHERE account_id = ?",
                 [(account_id,) for account_id in deleted],
             )
             players = {
@@ -266,6 +294,7 @@ class LeagueStore:
                     "crowns": state.crowns,
                     "family": astuple(state.family),
                     "board": state.board,
+                    "baselines": state.baselines,
                 },
             )
             return True

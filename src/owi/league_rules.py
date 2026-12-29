@@ -62,6 +62,7 @@ class Row:
     have: int
     need: int
     days: tuple[float | None, ...]
+    baseline: float | None = None  # private, in steps or minutes, never for another viewer
 
 
 @dataclass(frozen=True)
@@ -248,7 +249,7 @@ def _movement(
     daily = [value(day) for day in week]
     if len(known) >= MIN_BASELINE_DAYS and (usual := median(known)) > 0:
         percents = [None if item is None else 100 * item / usual for item in daily]
-        return _best_five(p.key, percents, closing)
+        return replace(_best_five(p.key, percents, closing), baseline=usual)
     have = min(sum(item is not None for item in daily), BEST)
     enough = have == BEST
     newcomer = len(known) < MIN_BASELINE_DAYS and start - p.joined < ROOKIE_PERIOD

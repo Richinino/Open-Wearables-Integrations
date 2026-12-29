@@ -76,7 +76,13 @@ def update(data_dir: Path, accounts: Sequence[Account], timezone: str, now: date
     deleted = state.players.keys() - {account.id for account in accounts}
     players = _enrolled(state.players, deleted, members, monday(today))
     due = _due_weeks(state.weeks, now, ZoneInfo(timezone))
-    loaded = _load(data_dir, members, players, min([*due, monday(today)]), today)
+    legacy = [
+        week
+        for week in state.weeks
+        if week.rows and all(row.account_id and row.details is None for row in week.rows)
+    ]
+    first = min([*due, monday(today), *(week.start for week in legacy)])
+    loaded = _load(data_dir, members, players, first, today)
 
     crowns = state.crowns
     family = state.family if state.family.players else _fresh_family(len(members))
@@ -95,16 +101,22 @@ def update(data_dir: Path, accounts: Sequence[Account], timezone: str, now: date
         table = week_table(playing, start, end, timezone, closing=True)
         if early and not table.totals and not closed and not state.weeks:
             continue  # the league starts with the first week that has data
-        closed.append(ClosedWeek(start, tuple(ClosedRow(*total) for total in table.totals)))
+        closed.append(_snapshot(table))
         family = next_family(family, _family_done(playing, start, end), len(members))
         if state.board is None:  # nobody holds anything yet
             crowns = _passed(crowns, _leaders(table, most_steps(playing, start, end)))
     weeks = (*reversed(closed), *state.weeks)
     running = _running(loaded, players, crowns, family, weeks, today, timezone, now)
     result = replace(
-        state, players=players, crowns=running.crowns, family=family, board=running.board
+        state,
+        players=players,
+        crowns=running.crowns,
+        family=family,
+        board=running.board,
+        baselines=running.baselines,
     )
-    store.save(result, closed, deleted, now)
+    backfill = [_backfill(week, loaded, founded, timezone) for week in legacy]
+    store.save(result, closed, deleted, now, backfill)
 
 
 def view(
@@ -118,7 +130,7 @@ def view(
         return None
     members = [account for account in _members(accounts) if account.id in state.players]
     ids = {account.id: _public_id(state.players[account.id]) for account in members}
-    running = _Running(state.crowns, state.board)
+    running = _Running(state.crowns, state.board, state.baselines)
     if set(state.board["players"]) != set(ids.values()):
         # Somebody left or came back since the last run, and that holds at once.
         today = days.today(ZoneInfo(timezone), now)
@@ -126,6 +138,14 @@ def view(
         running = _running(
             loaded, state.players, state.crowns, state.family, state.weeks, today, timezone, now
         )
+    # This board belongs to the current read only. The stored board stays public,
+    # including when served by a previous version during a rollback.
+    own = running.baselines.get(viewer.id, {})
+    for discipline in running.board["disciplines"]:
+        if discipline["key"] in own:
+            for row in discipline["rows"]:
+                if row["player"] == ids.get(viewer.id):
+                    row["baseline"] = own[discipline["key"]]
     return {
         **running.board,
         "mode": state.mode,
@@ -139,7 +159,7 @@ def view(
             }
             for account in sorted(members, key=lambda a: state.players[a.id].number)
         ],
-        "history": [_history_json(week, ids) for week in state.weeks],
+        "history": [_history_json(week, ids, viewer.id) for week in state.weeks],
     }
 
 
@@ -231,6 +251,42 @@ def _load_player(path: Path, account: Account, joined: date, first: date, last: 
 # weeks and crowns
 
 
+def _snapshot(table: WeekTable) -> ClosedWeek:
+    """Keep the original order, weights, units and scores by player for easy erasure."""
+    details: dict[str, dict[str, Any]] = {key: {} for key, _, _ in table.totals}
+    if details:
+        for key, rows in table.rows.items():
+            for order, row in enumerate(rows):
+                details[row.key][key] = {
+                    "order": order,
+                    "weight": WEIGHTS[key],
+                    "unit": UNITS[key],
+                    "row": _row_values(row),
+                    "baseline": row.baseline,
+                }
+    return ClosedWeek(
+        table.start,
+        tuple(ClosedRow(key, place, points, details[key]) for key, place, points in table.totals),
+    )
+
+
+def _backfill(
+    week: ClosedWeek, loaded: Sequence[PlayerDays], founded: date, timezone: str
+) -> ClosedWeek:
+    """Recover preview details only when every original player, place and score matches.
+    Returning the original rows marks the attempt as summary-only on save."""
+    expected = {row.account_id: (row.place, row.points) for row in week.rows}
+    playing = [p for p in loaded if p.key in expected]
+    if len(playing) != len(expected):
+        return week
+    if week.start < founded:
+        playing = [replace(p, joined=week.start) for p in playing]
+    table = week_table(playing, week.start, week.start + WEEK - DAY, timezone, closing=True)
+    if {key: (place, points) for key, place, points in table.totals} != expected:
+        return week
+    return _snapshot(table)
+
+
 def _due_weeks(weeks: Sequence[ClosedWeek], now: datetime, tz: ZoneInfo) -> list[date]:
     """Mondays of the finished weeks still to close, oldest first, at most four of them."""
     latest = monday(days.today(tz, now)) - WEEK
@@ -266,6 +322,7 @@ def _passed(
 class _Running:
     crowns: dict[str, list[str]]  # account ids
     board: dict[str, Any]  # the same for every viewer, people by their public ids
+    baselines: dict[str, dict[str, float]]
 
 
 def _running(
@@ -319,7 +376,7 @@ def _running(
                 "weight": WEIGHTS[key],
                 "unit": UNITS[key],
                 "holders": [ids[holder] for holder in passed[key]],
-                "rows": [_row_json(row, ids) for row in table.rows[key]],
+                "rows": [{"player": ids[row.key], **_row_values(row)} for row in table.rows[key]],
             }
             for key in DISCIPLINES
         ],
@@ -336,12 +393,16 @@ def _running(
             ],
         },
     }
-    return _Running(passed, board)
+    baselines: dict[str, dict[str, float]] = {}
+    for key, rows in table.rows.items():
+        for row in rows:
+            if row.baseline is not None:
+                baselines.setdefault(row.key, {})[key] = row.baseline
+    return _Running(passed, board, baselines)
 
 
-def _row_json(row: league_rules.Row, ids: Mapping[str, str]) -> dict[str, Any]:
+def _row_values(row: league_rules.Row) -> dict[str, Any]:
     return {
-        "player": ids[row.key],
         "state": row.state,
         "place": row.place,
         "points": row.points,
@@ -382,9 +443,9 @@ def _night_json(
     }
 
 
-def _history_json(week: ClosedWeek, ids: Mapping[str, str]) -> dict[str, Any]:
+def _history_json(week: ClosedWeek, ids: Mapping[str, str], viewer: str) -> dict[str, Any]:
     """A closed week; who does not play any more keeps the place as a hidden player."""
-    return {
+    summary = {
         "start": week.start.isoformat(),
         "end": (week.start + WEEK - DAY).isoformat(),
         "winners": [ids[key] for key in week.winners if key in ids],
@@ -396,4 +457,38 @@ def _history_json(week: ClosedWeek, ids: Mapping[str, str]) -> dict[str, Any]:
             }
             for row in week.rows
         ],
+    }
+    visible = [
+        (row.account_id, row.details)
+        for row in week.rows
+        if row.account_id is not None and row.account_id in ids
+    ]
+    if not visible or not all(details for _, details in visible):
+        return summary
+    disciplines = []
+    for key in visible[0][1]:
+        ranked = sorted(visible, key=lambda pair: pair[1][key]["order"])
+        metadata = ranked[0][1][key]
+        rows = []
+        for account, details in ranked:
+            entry = details[key]
+            row = {"player": ids[account], **entry["row"]}
+            if account == viewer and entry["baseline"] is not None:
+                row["baseline"] = entry["baseline"]
+            rows.append(row)
+        disciplines.append(
+            {
+                "key": key,
+                "weight": metadata["weight"],
+                "unit": metadata["unit"],
+                "holders": [row["player"] for row in rows if row["place"] == 1],
+                "rows": rows,
+            }
+        )
+    return {
+        **summary,
+        "standings": [
+            {**row, "previous_place": None} for row in summary["rows"] if row["player"] is not None
+        ],
+        "disciplines": disciplines,
     }

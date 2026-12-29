@@ -294,6 +294,44 @@ def test_the_json_carries_no_identity_and_no_private_values(data):
         assert secret not in text
 
 
+def test_archived_scores_and_private_baselines_are_scoped_to_the_viewer(data):
+    seed(data, JANA, steps=8000, sleep=440)
+    seed(data, PETER, steps=11000, sleep=400)
+    run(data)
+    for who, baseline in ((JANA, 8000), (PETER, 11000)):
+        body = seen(data, viewer=replace(who, role="admin"))
+        week = body["history"][0]
+        assert week["standings"] == [{**row, "previous_place": None} for row in week["rows"]]
+        assert discipline(week, "duration")["holders"] == ["p1"]
+        for item in (body, week):
+            for key, value in (("steps", baseline), ("active", 30)):
+                for row in discipline(item, key)["rows"]:
+                    if row["player"] == body["me"]:
+                        assert row["baseline"] == value
+                    else:
+                        assert "baseline" not in row
+    assert "baseline" not in json.dumps(store_of(data).load().board)
+
+
+def test_legacy_preview_recovers_only_matching_weeks_once(data):
+    seed(data, JANA, sleep=430)
+    seed(data, PETER, sleep=410)
+    run(data)
+    original = seen(data)["history"]
+    with sqlite3.connect(league_path(data)) as db:
+        db.execute("ALTER TABLE week_rows DROP COLUMN details")
+    assert "disciplines" not in seen(data)["history"][0]
+    seed(data, JANA, sleep=360, first=MONDAY - WEEK)
+    run(data)
+    migrated = seen(data)["history"]
+    assert "disciplines" not in migrated[0]
+    assert migrated[0]["rows"] == original[0]["rows"]
+    assert migrated[1:] == original[1:]
+    seed(data, JANA, sleep=430)
+    run(data)
+    assert seen(data)["history"] == migrated
+
+
 def test_player_ids_stay_when_somebody_leaves_or_comes(data):
     seed(data, JANA)
     seed(data, EVA)
@@ -518,6 +556,7 @@ def test_who_leaves_disappears_and_the_crowns_pass_on(data, gone):
     assert later["history"][0]["rows"][0] == {"player": None, "place": 1, "points": None}
     assert later["history"][0]["rows"][1]["player"] == "p1"
     assert later["history"][0]["rows"][1]["points"] > 0
+    assert "p2" not in json.dumps(later["history"])
 
 
 def test_a_returning_player_gets_the_history_back_but_a_deleted_one_is_forgotten(data):
@@ -535,6 +574,9 @@ def test_a_returning_player_gets_the_history_back_but_a_deleted_one_is_forgotten
     assert any(row["player"] is None for row in seen(data)["history"][0]["rows"])
     with sqlite3.connect(league_path(data)) as db:
         assert PETER.id not in {row[0] for row in db.execute("SELECT account_id FROM week_rows")}
+        assert db.execute(
+            "SELECT count(*) FROM week_rows WHERE account_id IS NULL AND details IS NOT NULL"
+        ).fetchone() == (0,)
 
 
 # standings
