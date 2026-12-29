@@ -50,11 +50,13 @@ import sk.zdravie.app.model.DailyResult
 import sk.zdravie.app.model.DailyUiState
 import sk.zdravie.app.model.Dataset
 import sk.zdravie.app.model.JournalEntry
+import sk.zdravie.app.model.League
 import sk.zdravie.app.ui.CircleIconButton
 import sk.zdravie.app.ui.ScreenHeader
 import sk.zdravie.app.ui.ZIcons
 import sk.zdravie.app.ui.components.Segmented
 import sk.zdravie.app.ui.initialOf
+import sk.zdravie.app.ui.screens.league.LeagueTile
 import sk.zdravie.app.ui.screens.today.ActivityPanel
 import sk.zdravie.app.ui.screens.today.EveningHeroPanel
 import sk.zdravie.app.ui.screens.today.HeartPanel
@@ -109,6 +111,8 @@ fun TodayScreen(
     refreshing: Boolean = false,
     error: String? = null,
     readOnly: Boolean = false,
+    league: League? = null,
+    onOpenLeague: () -> Unit = {},
 ) {
     val tz = dataset.timezone
     val today = Dates.todayIn(tz, now)
@@ -174,14 +178,16 @@ fun TodayScreen(
                 item(key = "status") { StatusRow(status, stale) }
                 if (error != null) item(key = "error") { ErrorLine(error, onRefresh) }
                 model.alert?.let { alert -> item(key = "alert") { NightBanner(alert) } }
-                val sections = Sections(model, dataset, insights, onOpenSleep)
+                val sections = Sections(model, dataset, insights, onOpenSleep, league, onOpenLeague)
                 if (mode == Mode.MORNING) {
                     item(key = "hero") { MorningHeroPanel(model.morning!!) }
+                    sections.league(this)
                     sections.insights(this)
                     sections.sleep(this)
                     sections.activity(this)
                 } else {
                     item(key = "hero") { EveningHeroPanel(model.evening!!) }
+                    sections.league(this)
                     sections.activity(this)
                     sections.workouts(this)
                     sections.insights(this)
@@ -204,7 +210,11 @@ fun TodayScreen(
 }
 
 /** List items shared by both layouts, in the order each artboard places them. */
-private class Sections(val model: TodayModel, val dataset: Dataset, val insights: InsightsView, val onOpenSleep: () -> Unit) {
+private class Sections(val model: TodayModel, val dataset: Dataset, val insights: InsightsView, val onOpenSleep: () -> Unit,
+    val league: League?, val onOpenLeague: () -> Unit) {
+    fun league(scope: LazyListScope) {
+        if (league != null) scope.item(key = "league") { LeagueTile(league, onOpenLeague) }
+    }
     fun insights(scope: LazyListScope) {
         if (insights.cards.isEmpty() && insights.notes.isEmpty()) return
         scope.item(key = "insights") { InsightsPanel(insights) }

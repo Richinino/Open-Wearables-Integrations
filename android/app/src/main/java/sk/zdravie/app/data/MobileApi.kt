@@ -17,4 +17,6 @@ interface MobileApi {
     /** A workout's track; [DailyResult.Unsupported] when the server or owi does not know the workout. */
     fun workoutTrack(credential: SessionCredential, session: AppSession, id: String): DailyResult<WorkoutTrack?> =
         DailyResult.Unsupported
+    /** The family league; [DailyResult.Unsupported] when this account does not see one (yet). */
+    fun league(credential: SessionCredential, session: AppSession): DailyResult<League> = DailyResult.Unsupported
 }
