@@ -80,3 +80,23 @@ dependencies {
     androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
+
+// Exercise only the native league screens on a headless Android runtime in CI.
+android {
+    testOptions.unitTests.isIncludeAndroidResources = true
+    sourceSets.getByName("test").kotlin.directories.add("src/androidTest/java/sk/zdravie/app/ui")
+}
+dependencies {
+    testImplementation("org.robolectric:robolectric:4.16.1")
+    testImplementation(platform("androidx.compose:compose-bom:2026.09.00"))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("androidx.test.ext:junit:1.3.0")
+    testImplementation("androidx.test:runner:1.7.0")
+    testImplementation("androidx.test.espresso:espresso-core:3.7.0")
+}
+tasks.withType<Test>().configureEach {
+    maxHeapSize = "1300m"
+    filter { includeTestsMatching("*.LeagueScreenTest") }
+    systemProperty("robolectric.graphicsMode", "NATIVE")
+    testLogging { events("passed", "failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
+}
