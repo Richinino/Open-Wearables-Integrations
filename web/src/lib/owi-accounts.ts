@@ -54,5 +54,6 @@ export const accountsApi = {
   inbox: (acting: string, resolved = false) => request<InboxItem[]>(`/v1/admin/inbox?resolved=${resolved ? "1" : "0"}`, "GET", undefined, acting),
   resolveInbox: (acting: string, item: string | number) => request<InboxItem>(`/v1/admin/inbox/${id(String(item))}/resolve`, "POST", undefined, acting),
   system: (acting: string) => request<SystemStatus>("/v1/admin/system", "GET", undefined, acting),
+  league: (a: string) => request<unknown>(`/v1/league/${id(a)}`),
   updateSystem: (acting: string, registrationOpen: boolean) => request<SystemStatus>("/v1/admin/system", "PUT", { registration_open: registrationOpen }, acting),
 };
