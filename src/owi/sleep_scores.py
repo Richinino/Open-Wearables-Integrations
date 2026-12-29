@@ -231,11 +231,23 @@ def _circular_median(clock_minutes: Sequence[float]) -> float:
     return median(line) % DAY_MINUTES
 
 
+def sleep_day_pairs(history: Sequence[DayFeatures], days: int = 14) -> int:
+    """Pairs of neighbouring days with sleep data among the last `days` of `history`."""
+    if not history:
+        return 0
+    span = [history[-1].day - timedelta(days=i) for i in range(days)]
+    with_sleep = _days_with_sleep(history)
+    return sum(d in with_sleep and d - timedelta(days=1) in with_sleep for d in span[:-1])
+
+
 def sleep_regularity_index(
-    history: Sequence[DayFeatures], timezone: str, days: int = 14
+    history: Sequence[DayFeatures],
+    timezone: str,
+    days: int = 14,
+    min_pairs: int = MIN_SRI_DAY_PAIRS,
 ) -> float | None:
     """Phillips et al. 2017: how often a minute's sleep/wake state matches 24 h later."""
-    if not history:
+    if sleep_day_pairs(history, days) < max(1, min_pairs):
         return None
     tz = ZoneInfo(timezone)
     last = history[-1].day
@@ -243,18 +255,15 @@ def sleep_regularity_index(
     with_sleep = _days_with_sleep(history)
     asleep = _asleep_minutes(history)
     windows = {d: _local_day(d, tz, asleep) for d in span if d in with_sleep}
-    day_pairs = pairs = concordant = 0
+    pairs = concordant = 0
     for d in span[:-1]:
         today, tomorrow = windows.get(d), windows.get(d + timedelta(days=1))
         if today is None or tomorrow is None:
             continue
-        day_pairs += 1
         for a, b in zip(today, tomorrow, strict=True):
             if a is not None and b is not None:
                 pairs += 1
                 concordant += a == b
-    if day_pairs < MIN_SRI_DAY_PAIRS:
-        return None
     return round(200 * concordant / pairs - 100, 1)
 
 
