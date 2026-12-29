@@ -1,1 +1,1 @@
-Vylepšené zobrazenie týždenných prehľadov a podrobností pre podporované účty.
+Plynulejšie otvorenie prehľadu a prepínanie týždňov pre podporované účty.

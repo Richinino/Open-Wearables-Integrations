@@ -17,6 +17,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,6 +39,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -69,9 +71,7 @@ import sk.zdravie.app.model.League
 import sk.zdravie.app.model.LeaguePlayer
 import sk.zdravie.app.model.NightRow
 import sk.zdravie.app.ui.components.Eyebrow
-import sk.zdravie.app.ui.components.SeenOnce
 import sk.zdravie.app.ui.components.ZMotion
-import sk.zdravie.app.ui.components.rememberReducedMotion
 import sk.zdravie.app.ui.screens.today.mono
 import sk.zdravie.app.ui.screens.today.urbanist
 import sk.zdravie.app.ui.theme.LocalZTokens
@@ -81,7 +81,34 @@ import sk.zdravie.app.ui.theme.LocalZTokens
 
 private const val NB = "\u00a0"
 /** The whole entrance in ms; everything in it is read from one clock. */
-private const val ENTRANCE = 1400
+private const val ENTRANCE = 780
+
+// The clock lives with the tab, not a recycled list item. Scrolling back to the sky or
+// refreshing the data must never start a second entrance.
+@Composable
+internal fun rememberNightEntrance(league: League, reduced: Boolean): State<Float> {
+    val clock = remember { Animatable(if (reduced || league.night == null) ENTRANCE.toFloat() else 0f) }
+    LaunchedEffect(clock) {
+        if (clock.value == 0f) clock.animateTo(ENTRANCE.toFloat(), tween(ENTRANCE, easing = LinearEasing))
+    }
+    return clock.asState()
+}
+
+private fun Body.delayMs() = when (order) {
+    0 -> 0
+    1 -> 52
+    2 -> 92
+    else -> 120
+}
+
+// Reveal the real value in its final measured space. Only the layer changes each frame.
+private fun Modifier.reveal(clock: State<Float>?, delay: Int, lift: Dp): Modifier =
+    if (clock == null) this else graphicsLayer {
+        val progress = step(clock.value, delay, 240, ZMotion.EaseOut::transform)
+        alpha = progress
+        translationY = (1f - progress) * lift.toPx()
+    }
+
 /** How much lighter the viewer's own column is. */
 private const val OWN = 0.06f
 
@@ -137,11 +164,9 @@ private fun gapWords(row: NightRow, short: Boolean): String =
 private val CLOUD by lazy { PathParser().parsePathString("M16 31h29a9 9 0 0 0 1-17.9A14 14 0 0 0 19 15.5 8 8 0 0 0 16 31Z").toPath() }
 
 @Composable
-internal fun Sky(league: League, mini: Boolean, modifier: Modifier = Modifier, play: Boolean = false) {
+internal fun Sky(league: League, mini: Boolean, modifier: Modifier = Modifier, clock: State<Float>? = null) {
     val t = LocalZTokens.current
     val c = leagueColors(t)
-    val clock = remember { Animatable(if (play) 0f else ENTRANCE.toFloat()) }
-    LaunchedEffect(Unit) { clock.animateTo(ENTRANCE.toFloat(), tween(((ENTRANCE - clock.value).toInt()), easing = LinearEasing)) }
     val measurer = rememberTextMeasurer()
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val wide = !mini && maxWidth >= 560.dp
@@ -160,8 +185,8 @@ internal fun Sky(league: League, mini: Boolean, modifier: Modifier = Modifier, p
         Column {
             Canvas(Modifier.fillMaxWidth().height(height)) {
                 val scene = Scene(this, shape, c, t.ink, t.ink2)
-                val time = clock.value
-                scene.dawn(step(time, 210, 900, ZMotion.Focal::transform))
+                val time = clock?.value ?: ENTRANCE.toFloat()
+                scene.dawn(step(time, 80, 550, ZMotion.Focal::transform))
                 scene.stars(min(28, league.family.done), people.size)
                 scene.ground()
                 people.indexOfFirst { it.player.id == league.me }.takeIf { it >= 0 }?.let { scene.column(it, people.size) }
@@ -172,7 +197,7 @@ internal fun Sky(league: League, mini: Boolean, modifier: Modifier = Modifier, p
                 }
             }
             Row(Modifier.fillMaxWidth().padding(bottom = if (wide) 20.dp else 14.dp)) {
-                for (body in people) Numbers(league, body, mini, wide, many, Modifier.weight(1f))
+                for (body in people) Numbers(league, body, mini, wide, many, Modifier.weight(1f), clock)
             }
         }
     }
@@ -273,9 +298,9 @@ private class Scene(private val scope: DrawScope, shape: SkyShape, private val c
             }
             return@with
         }
-        val delay = listOf(0, 70, 120, 150).getOrElse(body.order) { 170 }
-        val length = if (body.met) 900 else (860 - body.depth * 180).roundToInt()
-        val late = step(time, 620, 200)
+        val delay = body.delayMs()
+        val length = if (body.met) 640 else (600 - body.depth * 140).roundToInt()
+        val late = step(time, delay + 405, 190)
         val risen = step(time, delay, length, ZMotion.Focal::transform)
         val start = if (body.met) range + lift + 24 * dp else (1 - body.depth) * range + 64 * dp
         val rest = if (body.met) at.y - lift else at.y + body.depth * range
@@ -284,7 +309,7 @@ private class Scene(private val scope: DrawScope, shape: SkyShape, private val c
         if (!body.met) {
             drawLine(Brush.verticalGradient(listOf(c.horizon, c.nightRim), at.y, rest), at, Offset(at.x, rest), dp, alpha = 0.6f * late)
         }
-        val gold = if (body.met) step(time, delay + 210, 260) else 0f
+        val gold = if (body.met) step(time, delay + 145, 235) else 0f
         if (gold > 0f) {
             drawCircle(Brush.radialGradient(listOf(c.dawn.copy(alpha = (0.52f - 0.3f * c.dawnAlpha) * gold), c.dawn.copy(alpha = 0f)), center, r * 2.7f), r * 2.7f, center)
         }
@@ -301,7 +326,7 @@ private class Scene(private val scope: DrawScope, shape: SkyShape, private val c
 
 /** Place, name and hours under a body. Read as one sentence. */
 @Composable
-private fun Numbers(league: League, body: Body, mini: Boolean, wide: Boolean, many: Boolean, modifier: Modifier) {
+private fun Numbers(league: League, body: Body, mini: Boolean, wide: Boolean, many: Boolean, modifier: Modifier, clock: State<Float>?) {
     val t = LocalZTokens.current
     val name = league.displayName(body.player.id)
     val row = body.row
@@ -334,7 +359,7 @@ private fun Numbers(league: League, body: Body, mini: Boolean, wide: Boolean, ma
         }
         val largest = if (mini) 24 else if (wide) (if (many) 40 else 46) else if (many) 23 else 28
         BasicText(
-            hours, Modifier.padding(top = if (mini) 3.dp else 5.dp),
+            hours, Modifier.padding(top = if (mini) 3.dp else 5.dp).reveal(clock, body.delayMs() + 180, 11.dp),
             style = urbanist(largest.sp, FontWeight.Light, -0.045f, line = 1.1f).copy(color = t.ink, textAlign = TextAlign.Center),
             maxLines = 1, softWrap = false, autoSize = TextAutoSize.StepBased(minFontSize = 13.sp, maxFontSize = largest.sp, stepSize = 0.5.sp),
         )
@@ -342,7 +367,7 @@ private fun Numbers(league: League, body: Body, mini: Boolean, wide: Boolean, ma
             val sub = urbanist(if (wide) 13.sp else 12.sp, line = 1.35f)
             val lines = if (row == null) listOf("noc ešte", "neprišla")
             else listOf("cieľ ${Format.formatDurationCompact(row.goalMinutes.toDouble())}", row.score?.let { "skóre ${Format.formatInt(it)}" } ?: "bez skóre")
-            Column(Modifier.padding(top = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.padding(top = 5.dp).reveal(clock, body.delayMs() + 265, 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 for (line in lines) Text(line, style = sub, color = t.ink2, maxLines = 1)
             }
         }
@@ -350,13 +375,10 @@ private fun Numbers(league: League, body: Body, mini: Boolean, wide: Boolean, ma
 }
 
 @Composable
-internal fun NightTile(league: League) {
+internal fun NightTile(league: League, clock: State<Float>) {
     val t = LocalZTokens.current
     val words = remember(league) { LeagueView.nightWords(league) }
     val day = league.night?.day ?: league.today
-    val reduced = rememberReducedMotion()
-    // Once per night and only when there is a night; more nights arriving during the morning count as new.
-    val play = remember { league.night != null && SeenOnce.first("liga-noc:$day:${league.night.rows.size}") && !reduced }
     SkyPanel(leagueColors(t), 330.dp, Modifier.testTag("league-night")) {
         // Above the sky, whose dawn reaches under the words.
         Column(Modifier.zIndex(1f).padding(start = 20.dp, end = 20.dp, top = 22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -372,7 +394,7 @@ internal fun NightTile(league: League) {
                 style = urbanist(25.sp, FontWeight.Light, -0.03f, line = 1.14f), color = t.ink,
             )
         }
-        Sky(league, mini = false, play = play)
+        Sky(league, mini = false, clock = clock)
         words.tip?.let { tip ->
             Column(Modifier.padding(horizontal = 20.dp)) {
                 HorizontalDivider(color = t.line)
